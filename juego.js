@@ -23,11 +23,11 @@ let sala1 = null; const CASA = !!SALA || document.documentElement.dataset.casa !
 let suya = null; // la partida de este móvil cuando no hay ordenador
 const copia = o => JSON.parse(JSON.stringify(o));
 function enLocal(que, datos) {
-  const i = que === 'entrar' ? -1 : que === 'salir' ? datos.i : G.fase === 'juego' ? suya.turno : 0, g = Juego.accion(suya, i, { que, ...datos }); if (!g) return false;
+  const i = que === 'entrar' ? -1 : que === 'salir' ? datos.i : suya.fase === 'juego' ? suya.turno : suya.fase === 'colocar' ? suya.colocador : 0, g = Juego.accion(suya, i, { que, ...datos }); if (!g) return false;
   suya = g; guarda('partida', JSON.stringify(g)); recibe(copia(g), g.turno); return true;
 }
 async function accion(que, datos = {}) {
-  if (!CASA) return que === 'mira' || enLocal(que, datos);
+  if (!CASA) return que === 'mira' || que === 'boceto' || enLocal(que, datos);
   if (SALA) return sala1 ? sala1.pide(que, datos) : false;
   try { const r = await fetch('accion', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, que, ...datos }) }); return r.ok; } catch { return false; }
 }
@@ -123,6 +123,8 @@ const cielo = tela(1024, 1024, (g, w, h) => {
 });
 const fondo = pon(new T.PlaneGeometry(22, 22), new T.MeshBasicMaterial({ map: cielo, fog: false }), 0, 4.4, -21);
 
+// Cortina de niebla delante del pueblo
+const velo = pon(new T.PlaneGeometry(24, 24), new T.MeshBasicMaterial({ color: '#d9cfd8', transparent: true, opacity: 0, fog: false }), 0, 4.4, -20.5); velo.visible = false;
 // Bolos y bola, con su reflejo y su sombra
 // Medidas reglamentarias de un bolo: altura y diámetro en pulgadas
 const perfil = [[0, 0], [0, 1.9], [.06, 2.03], [.75, 2.83], [2.25, 3.91], [3.375, 4.51], [4.5, 4.77], [5.875, 4.56], [7.25, 3.7], [8.625, 2.47], [9.375, 1.97], [10, 1.8], [10.875, 1.87], [11.75, 2.09], [12.625, 2.41], [13.5, 2.55], [14.1, 2.44], [14.55, 1.95], [14.85, 1.2], [14.97, .5], [15, 0]].map(([h, d]) => new T.Vector2(d * .0127, h * .0254));
@@ -183,7 +185,7 @@ const suave = t => t * t * (3 - 2 * t);
 function dibujaBolos() {
   const baja = (1 - suave(sube)) * 1.05, sub = recoge >= 0 ? suave(Math.min(1, recoge / .5)) * 1.05 : 0;
   w.bolos.forEach((p, i) => {
-    const v = vB[i], pie = F.dePie(p); entre(p); const x = P.x, y = P.y + baja + (pie ? sub : 0), z = P.z; v.a.visible = p.vivo; v.b.visible = p.vivo && y > -.02 && Math.abs(x) < A / 2 && z > F.FIN; v.s.visible = p.vivo && z > F.FIN && y > 0 && y < .3 && Math.abs(x) < A / 2;
+    const v = vB[i], pie = F.dePie(p); entre(p); const x = P.x, y = P.y + baja + (pie ? sub : 0) + (i === cogido ? .09 : 0), z = P.z; v.a.visible = p.vivo; v.b.visible = p.vivo && y > -.02 && Math.abs(x) < A / 2 && z > F.FIN; v.s.visible = p.vivo && z > F.FIN && y > 0 && y < .3 && Math.abs(x) < A / 2;
     if (!p.vivo) return;
     for (const m of [v.a, v.b]) { m.position.set(x, y, z); m.quaternion.copy(q1); }
     v.s.position.set(x, .004, z); v.s.scale.setScalar(p.ay > .7 ? 1 : 1.5);
@@ -218,14 +220,14 @@ function tira(i) {
   return t;
 }
 function hud() {
-  const juega = G && G.fase !== 'sala';
-  $('chips').replaceChildren(...(juega ? G.jug.map((j, i) => { const d = crea('div', undefined, (i === G.turno && G.fase === 'juego' ? 'ya' : '') + (j.con !== false && !j.fuera ? '' : ' no')); d.style.setProperty('--c', COLORES[i]); d.append(crea('span', esYo(i) ? 'Tú' : j.nombre), crea('span', total(j.tiros, G.n), 'num')); return d; }) : []));
-  if (juega && G.fase === 'juego') {
-    const j = G.jug[G.turno], c = Math.min(G.n - 1, actual(j.tiros, G.n));
-    $('info').textContent = `${esYo(G.turno) ? 'Te toca' : 'Tira ' + j.nombre}. Cuadro ${c + 1} de ${G.n}`;
-    $('saltar').textContent = `${j.nombre} no está. Seguir sin esperar`; ver('saltar', yo >= 0 && j.ausente && G.turno !== yo && fase === 'mirar');
+  const juega = G && G.fase !== 'sala', activo = !G ? -1 : G.fase === 'juego' ? G.turno : G.fase === 'colocar' ? G.colocador : -1;
+  $('chips').replaceChildren(...(juega ? G.jug.map((j, i) => { const d = crea('div', undefined, (i === activo ? 'ya' : '') + (j.con !== false && !j.fuera ? '' : ' no')); d.style.setProperty('--c', COLORES[i]); d.append(crea('span', esYo(i) ? 'Tú' : j.nombre), crea('span', total(j.tiros, G.n), 'num')); return d; }) : []));
+  if (activo >= 0) {
+    const j = G.jug[activo], pone = G.fase === 'colocar', c = Math.min(G.n - 1, actual(j.tiros, G.n));
+    $('info').textContent = `${pone ? (esYo(activo) ? 'Coloca los bolos' : j.nombre + ' coloca los bolos') : esYo(activo) ? 'Te toca' : 'Tira ' + j.nombre}. ${pone ? 'Ronda' : 'Cuadro'} ${c + 1} de ${G.n}`;
+    $('saltar').textContent = `${j.nombre} no está. Seguir sin esperar`; ver('saltar', yo >= 0 && j.ausente && activo !== yo && (fase === 'mirar' || fase === 'esperar'));
   } else ver('saltar', false);
-  $('sonido').textContent = 'Sonido: ' + (mudo ? 'no' : 'sí'); ver('bajo', juega && G.fase === 'juego');
+  $('sonido').textContent = 'Sonido: ' + (mudo ? 'no' : 'sí'); ver('bajo', activo >= 0 && fase !== 'colocar');
   if (G?.fase === 'fin' && fase === 'fin') ver('mSeguir', yo >= 0);
 }
 function abreMarcador(fin) {
@@ -245,23 +247,49 @@ function sala() {
   $('gente').replaceChildren(...G.jug.map((j, i) => { const f = crea('div', undefined, 'fila' + (j.con === false ? ' no' : '')); f.style.setProperty('--c', COLORES[i]); f.append(crea('span', j.nombre + (esYo(i) ? ' (tú)' : ''))); if (!CASA) { const b = crea('button', 'Quitar', 'sec quita'); b.onclick = () => accion('salir', { i }); f.append(b); } return f; }));
   $('estado').textContent = CASA ? (G.jug.length ? `${G.jug.length} de 5 en la bolera` : 'Todavía no ha entrado nadie') : G.jug.length ? 'Os vais pasando este móvil' : 'De 1 a 5 jugadores en este móvil';
   $('entra').disabled = lleno; $('entra').textContent = CASA ? (lleno ? 'Ya sois cinco' : 'Entrar') : 'Añadir jugador'; $('entra').className = dentro ? 'sec' : 'ok'; $('jugar').textContent = CASA ? 'Empezar con los que estamos' : '¡A jugar!'; ver('salir', CASA);
+  const med = G.modo === 'medida'; $('mCla').setAttribute('aria-pressed', !med); $('mMed').setAttribute('aria-pressed', med); ver('mTex', med);
+  $('evSi').setAttribute('aria-pressed', G.sorpresas !== false); $('evNo').setAttribute('aria-pressed', G.sorpresas === false);
   $('p5').setAttribute('aria-pressed', G.n === 5); $('p10').setAttribute('aria-pressed', G.n === 10);
 }
 
 // ---------- Turnos ----------
 let confirma = false, bxVe = 0, bzVe = ZI, previsto = false; // previsto: mi tiro ya rueda y aún no ha contestado el ordenador
-function prepara(mask) { w = F.mundo(mask); w.bolos.forEach(marca0); bx = bxVe = agarre = vbx = vbz = 0; bz = bzVe = ZI; xAnt = bx; zAnt = bz; dedo = null; previsto = false; sube = calma ? 1 : 0; recoge = -1; barra.visible = false; ritmo = 1; lento = 0; ver('cinta', false); ver('pop', false); }
+function prepara(mask, sitios) { w = F.mundo(mask, null, sitios); w.bolos.forEach(marca0); bx = bxVe = agarre = vbx = vbz = 0; bz = bzVe = ZI; xAnt = bx; zAnt = bz; dedo = null; previsto = false; sube = calma ? 1 : 0; recoge = -1; barra.visible = false; ritmo = 1; lento = 0; ver('cinta', false); ver('pop', false); }
+// ---------- Eventos sorpresa ----------
+const TEXTO = {
+  viento: v => ['¡Viento!', `Sopla ${Math.abs(v) > .78 ? 'fuerte ' : ''}hacia la ${v > 0 ? 'derecha' : 'izquierda'}. Apunta al otro lado`, `Viento ${v > 0 ? 'hacia la derecha' : 'hacia la izquierda'}`],
+  hielo: () => ['¡Pista helada!', 'La bola patina: el efecto casi no agarra', 'Pista helada'], luna: () => ['¡Gravedad lunar!', 'Todo pesa muy poco y vuela mucho', 'Gravedad lunar'],
+  plomo: () => ['¡Bola de plomo!', 'Pesa el doble y arrasa con lo que toca', 'Bola de plomo'], pluma: () => ['¡Bola pluma!', 'Pesa muy poco y los bolos la desvían', 'Bola pluma'],
+  terremoto: () => ['¡Terremoto!', 'La pista tiembla y la bola va haciendo eses', 'Terremoto'], niebla: () => ['¡Niebla!', 'No verás los bolos hasta que estés cerca', 'Niebla'] };
+let anunciado = '', rAnuncio, evVis = null, bruma = 0, prisa = 0;
+const nieblaN = new T.Color('#b0506a'), nieblaG = new T.Color('#d9cfd8'), hielo = new T.Color('#bfe9ff'), blanco = new T.Color('#fff'), plomo = new T.Color('#8d8a99');
+function muestraEvento() {
+  const e = (G.fase === 'juego' || G.fase === 'colocar') && F.evento(G.evento); evVis = e || null; ver('evento', e); if (!e) return ver('anuncio', false);
+  const [n, d, c] = TEXTO[e.t](e.v), k = G.partida + '-' + G.rondaEv; $('evento').textContent = c; if (k === anunciado) return; anunciado = k;
+  $('aNombre').textContent = n; $('aTexto').textContent = d; ver('pop', false); ver('anuncio', true); clearTimeout(rAnuncio); rAnuncio = setTimeout(() => ver('anuncio', false), 2600); musica([392, 494, 587, 784]); vibra([25, 40, 25]); if (e.t === 'terremoto') sacude = .8;
+}
+function ambiente(dt) {
+  const t = evVis?.t, k = 1 - Math.exp(-dt * 3), cerca = fase === 'colocar' || fase === 'esperar'; bruma += ((t === 'niebla' && !cerca ? 1 : 0) - bruma) * k;
+  E.fog.color.copy(nieblaN).lerp(nieblaG, bruma); E.fog.near = 12 - 10 * bruma; E.fog.far = 34 - 25.5 * bruma; velo.material.opacity = bruma; velo.visible = bruma > .02;
+  suelo.material.color.lerp(t === 'hielo' ? hielo : blanco, k); suelo.material.opacity += ((t === 'hielo' ? .72 : .86) - suelo.material.opacity) * k; matBola.color.copy(t === 'plomo' ? plomo : blanco);
+  if (t === 'terremoto' && (fase === 'apuntar' || fase === 'mirar' || fase === 'rodando')) sacude = Math.max(sacude, .3);
+  if (t === 'viento' && !calma && (prisa -= dt) < 0) { prisa = .035; const s = Math.sign(evVis.v), z = -camZ - azar(-1.6, 6); mota(-s * 1.6, azar(.1, 1.3), z, s * azar(3.5, 5.5) * Math.abs(evVis.v), azar(.2, .7), 0, azar(.012, .026), azar(.6, 1), ['#cfe8b0', '#ffd9a0', '#fff3de'][Math.random() * 3 | 0], true); }
+}
 // Pone la pantalla tal como está la partida, sin animar tiros
 function coloca() {
-  if (!CASA) yo = G.fase === 'juego' ? G.turno : 0;
-  for (const k of ['menu', 'marcador', 'ayuda', 'pop', 'cinta']) ver(k, false);
+  if (!CASA) yo = G.fase === 'juego' ? G.turno : G.fase === 'colocar' ? G.colocador : 0;
+  for (const k of ['menu', 'marcador', 'ayuda', 'pop', 'cinta', 'editor']) ver(k, false); cogido = -1;
   if (G.fase === 'sala') { fase = 'sala'; prepara(1023); colorBola(Math.max(0, yo)); camZ = 0; ver('menu', true); sala(); }
   else if (G.fase === 'fin') { fase = 'fin'; prepara(1023); hud(); abreMarcador(true); musica([523, 659, 784, 1047, 1319]); }
+  else if (G.fase === 'colocar') {
+    borrador = F.SITIOS.map(p => [...p]); prepara(1023, borrador); fase = G.colocador === yo ? 'colocar' : 'esperar'; ver('editor', fase === 'colocar');
+    popea(!CASA ? `Coloca ${nombre(yo)}` : fase === 'colocar' ? 'Colocas tú' : `Coloca ${nombre(G.colocador)}`, true); musica([523, 698]); if (fase === 'colocar') vibra(120); const g = G; setTimeout(() => { if (G === g || fase === 'colocar' || fase === 'esperar') ver('pop', false); }, 1300);
+  }
   else {
-    prepara(G.jug[G.turno].mask); colorBola(G.turno); const mio = G.turno === yo; fase = mio ? 'apuntar' : 'mirar';
+    prepara(G.jug[G.turno].mask, G.sitios); colorBola(G.turno); const mio = G.turno === yo; fase = mio ? 'apuntar' : 'mirar'; if (mio) { bx = xAnt = azar(-.3, .3); mirado = 9; } // cada turno la bola espera en un sitio distinto
     if (mio) { ver('ayuda', G.jug[yo].tiros.length < 3); if (!cuadros(G.jug[yo].tiros, G.n)[actual(G.jug[yo].tiros, G.n)].tiros.length) { popea(CASA ? '¡Te toca!' : G.jug.length > 1 ? `Tira ${nombre(yo)}` : '¡A tirar!', !CASA); musica([659, 880]); try { navigator.vibrate?.(120); } catch {} setTimeout(() => { if (fase === 'apuntar') ver('pop', false); }, 1300); } }
   }
-  hud();
+  muestraEvento(); hud();
 }
 function popea(t, peq) { ver('pop', false); $('pop').textContent = t; $('pop').style.fontSize = peq ? 'min(13vw,62px)' : ''; void $('pop').offsetWidth; ver('pop', true); }
 const ocupado = () => fase === 'rodando' || fase === 'resultado';
@@ -280,7 +308,7 @@ function procesa() {
   tras = cola.shift(); rueda(tras.ult);
 }
 function rueda(u) {
-  ver('ayuda', false); ver('pop', false); w = F.mundo(u.antes, u); w.bolos.forEach(marca0); marca0(w.bola); colorBola(u.i); sube = 1; bx = u.x; bz = u.z; fase = 'rodando'; tFase = acc = espera = 0; dedo = null;
+  ver('ayuda', false); ver('pop', false); w = F.mundo(u.antes, u, u.sitios, u.evento); w.bolos.forEach(marca0); marca0(w.bola); colorBola(u.i); sube = 1; bx = u.x; bz = u.z; fase = 'rodando'; tFase = acc = espera = 0; dedo = null;
   if (ac) suena(golpeB, .2 + .3 * u.fuerza, F.vuelo(u.fuerza) ? 1.9 : 1.5); vibra(F.vuelo(u.fuerza) ? [12, 20, 24] : 14); hud();
 }
 function termina() {
@@ -291,7 +319,7 @@ function termina() {
   $('cintaTexto').textContent = marca === 'X' ? `${quien} los tira todos` : marca === '/' ? `${quien} remata los que quedaban` : n === 0 ? (w.canal ? `${quien} se va al canal` : `${quien} no tira ninguno`) : `${quien} tira ${n} ${n === 1 ? 'bolo' : 'bolos'}`;
   $('cintaTira').replaceChildren(tira(i)); ver('cinta', true); hud();
 }
-function siguiente() { G = tras; tras = null; const m = !$('marcador').hidden && G.fase === 'juego'; coloca(); if (m) abreMarcador(false); procesa(); }
+function siguiente() { G = tras; tras = null; const m = !$('marcador').hidden && G.fase !== 'fin'; coloca(); if (m) abreMarcador(false); procesa(); }
 
 // ---------- Dedo ----------
 // La bola va pegada al dedo por toda la zona. Un gesto rápido hacia los bolos la lanza; si la dejas despacio, se queda ahí.
@@ -302,6 +330,7 @@ const mete = (v, a, b) => Math.min(b, Math.max(a, v));
 lienzo.addEventListener('pointerdown', e => {
   audio();
   if (fase === 'resultado' && espera > .5) { espera = 9; return; }
+  if (fase === 'colocar' && cogido < 0) { try { lienzo.setPointerCapture(e.pointerId); } catch {} return cogeBolo(e); }
   if (fase !== 'apuntar' || dedo) return;
   try { lienzo.setPointerCapture(e.pointerId); } catch {}
   const p = enSuelo(e); if (!p) return; vibra(8); vbx = vbz = 0;
@@ -310,6 +339,7 @@ lienzo.addEventListener('pointerdown', e => {
   if (!cerca) { dedo.mx = mete(p.x, -F.ZONA.x, F.ZONA.x); dedo.mz = mete(p.z, F.ZONA.z0, F.ZONA.z1); }
 });
 lienzo.addEventListener('pointermove', e => {
+  if (fase === 'colocar') { if (e.pointerId === dedoB) mueveBolo(e); return; }
   if (!dedo || e.pointerId !== dedo.id || fase !== 'apuntar') return;
   for (const q of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) dedo.ps.push({ x: q.clientX, y: q.clientY, t: q.timeStamp });
   while (dedo.ps.length > 2 && e.timeStamp - dedo.ps[0].t > 500) dedo.ps.shift();
@@ -325,31 +355,63 @@ function gesto(t) {
   let j = ps.length - 1; while (j > k && z.t - ps[j].t < 70) j--; // rapidez de los últimos instantes
   const v = (ps[j].y - z.y) / H / Math.max(.012, (z.t - ps[j].t) / 1000); if (v < .45) return null;
   const tr = ps.slice(k), my = (a.y + z.y) / 2, m = tr.reduce((p, q) => Math.abs(q.y - my) < Math.abs(p.y - my) ? q : p), pend = (p, q) => (q.x - p.x) / Math.max(8, p.y - q.y);
-  let giro = tr.length > 4 ? pend(m, z) - pend(a, m) : 0; giro = Math.abs(giro) < .2 ? 0 : giro - Math.sign(giro) * .2;
+  let giro = tr.length > 4 ? pend(m, z) - pend(a, m) : 0; giro = Math.abs(giro) < .14 ? 0 : giro - Math.sign(giro) * .14;
   return { v, largo: dy / H, dir: dx / dy, giro };
 }
 function suelta(e) {
   if (!dedo || e.pointerId !== dedo.id) return;
-  const g = fase === 'apuntar' && gesto(e.timeStamp); dedo = null; if (g) tirar(bx + 1.25 * g.dir, (g.v - .5) / 2.6, g.giro * .5);
+  const g = fase === 'apuntar' && gesto(e.timeStamp); dedo = null; if (g) tirar(bx + 2.2 * g.dir, (g.v - .5) / 2.6, g.giro * .5);
 }
 async function tirar(meta, fuerza, efecto) {
   const j = G.jug[yo], u = F.limita({ x: bx, z: bz, meta, fuerza, efecto }), seq = G.seq, partida = G.partida; if (!j) return;
-  previsto = true; tras = null; rueda({ i: yo, ...u, antes: j.mask }); // sale ya, sin esperar al ordenador
+  previsto = true; tras = null; rueda({ i: yo, ...u, antes: j.mask, sitios: G.sitios, evento: G.evento || null }); // sale ya, sin esperar al ordenador
   if (!CASA) await new Promise(r => setTimeout(r, 60)); // que la salida se dibuje antes de echar cuentas
   if (!await accion('tirar', { ...u, seq }) && previsto && G.partida === partida) { previsto = false; ruido(0); coloca(); }
 }
+// ---------- Colocar los bolos ----------
+let borrador = F.SITIOS.map(p => [...p]), cogido = -1, agX = 0, agZ = 0, enviado = 0, debe = false;
+const M = -(L + .02), FORMAS = { // centro de la tarima y formas ya hechas
+  'Clásica': () => F.SITIOS, 'Muro': () => Array.from({ length: 10 }, (_, i) => [(i - 4.5) * .1, M + (i % 2 ? .06 : -.06)]),
+  'Fila india': () => Array.from({ length: 10 }, (_, i) => [0, M + .72 - i * .165]), 'Dos bandos': () => [-1, 1].flatMap(s => [[.3, .2], [.44, .2], [.3, 0], [.44, 0], [.37, -.2]].map(([x, z]) => [s * x, M + z])),
+  'Círculo': () => Array.from({ length: 10 }, (_, i) => [Math.sin(i * Math.PI / 5) * .42, M + Math.cos(i * Math.PI / 5) * .42]), 'Equis': () => [[-.07, 0], [.07, 0], ...[1, 2].flatMap(k => [[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([a, b]) => [a * (.03 + k * .17), b * (.05 + k * .24)]))].map(([x, z]) => [x, M + z]),
+  'Embudo': () => [[-.44, .6], [.44, .6], [-.35, .35], [.35, .35], [-.26, .1], [.26, .1], [-.17, -.15], [.17, -.15], [-.08, -.4], [.08, -.4]].map(([x, z]) => [x, M + z]), 'Esquinas': () => [[-.44, .7], [-.3, .7], [-.44, .55], [.44, .7], [.3, .7], [.44, .55], [-.44, -.7], [-.3, -.7], [.44, -.7], [.3, -.7]].map(([x, z]) => [x, M + z]),
+  'Al azar': () => { const o = []; while (o.length < 10) { const p = [azar(-F.TARIMA.x, F.TARIMA.x), azar(F.TARIMA.z0, F.TARIMA.z1)]; if (o.every(q => Math.hypot(p[0] - q[0], p[1] - q[1]) > .17)) o.push(p); } return o; } };
+function ponBorrador(l) { borrador = l.map(p => [...p]); w = F.mundo(1023, null, borrador); w.bolos.forEach(marca0); }
+$('formas').append(...Object.entries(FORMAS).map(([n, f]) => {
+  const b = crea('button'), g = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); g.setAttribute('viewBox', '-.86 -.86 1.72 1.72');
+  if (n === 'Al azar') { const t = document.createElementNS('http://www.w3.org/2000/svg', 'text'); for (const [k, v] of [['x', 0], ['y', .32], ['font-size', 1], ['text-anchor', 'middle'], ['fill', '#33203a']]) t.setAttribute(k, v); t.textContent = '?'; g.append(t); }
+  else for (const [x, z] of f()) { const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); for (const [k, v] of [['cx', x], ['cy', z - M], ['r', .085], ['fill', '#fffaf0'], ['stroke', '#33203a'], ['stroke-width', .025]]) c.setAttribute(k, v); g.append(c); }
+  b.append(g, crea('span', n)); b.onclick = () => { if (fase !== 'colocar') return; audio(); cogido = -1; ponBorrador(f()); sube = calma ? 1 : .55; vibra(12); if (ac) for (let i = 0; i < 4; i++) suena(maderas[i], .16, .7 + i * .06, i * .2 - .3); debe = true; }; return b;
+}));
+$('colocado').onclick = async () => { if (fase !== 'colocar') return; audio(); cogido = -1; const b = $('colocado'); b.disabled = true; await accion('colocar', { sitios: borrador }); b.disabled = false; };
+const enTarima = e => { const p = enSuelo(e); return p && [p.x, p.z]; };
+function cogeBolo(e) {
+  const p = enTarima(e); if (!p) return; let m = .2; borrador.forEach(([x, z], i) => { const d = Math.hypot(x - p[0], z - p[1]); if (d < m) { m = d; cogido = i; } });
+  if (cogido >= 0) { dedoB = e.pointerId; agX = borrador[cogido][0] - p[0]; agZ = borrador[cogido][1] - p[1]; vibra(10); if (ac) suena(maderas[1], .12, 1.2); }
+}
+let dedoB = null;
+function mueveBolo(e) {
+  const p = enTarima(e); if (!p || cogido < 0) return; let x = mete(p[0] + agX, -F.TARIMA.x, F.TARIMA.x), z = mete(p[1] + agZ, F.TARIMA.z0, F.TARIMA.z1);
+  for (let k = 0; k < 6; k++) borrador.forEach(([a, b], i) => { if (i === cogido) return; const d = Math.hypot(x - a, z - b); if (d < F.HUECO) { const nx = d > 1e-4 ? (x - a) / d : 1, nz = d > 1e-4 ? (z - b) / d : 0; x = mete(a + nx * (F.HUECO + .001), -F.TARIMA.x, F.TARIMA.x); z = mete(b + nz * (F.HUECO + .001), F.TARIMA.z0, F.TARIMA.z1); } }); // resbala alrededor de los otros
+  if (borrador.every(([a, b], i) => i === cogido || Math.hypot(x - a, z - b) >= F.HUECO - .001)) { borrador[cogido] = [x, z]; const o = w.bolos[cogido]; o.x = x; o.z = z; marca0(o); debe = true; }
+}
+function sueltaBolo(e) { if (cogido < 0 || e.pointerId !== dedoB) return; cogido = -1; vibra(12); if (ac) suena(maderas[0], .22, .72); }
+// Los demás lo ven en directo
+function enviaBoceto() { if (!CASA || !debe || ult - enviado < 160) return; debe = false; enviado = ult; accion('boceto', { sitios: borrador }); }
 // Los demás ven cómo coloco la bola
 let mirando = false, mirado = 0;
 async function mira() { if (!CASA || mirando || fase !== 'apuntar' || (Math.abs(bx - mirado) < .004 && Math.abs(bz - miradoZ) < .004)) return; mirando = true; mirado = bx; miradoZ = bz; await accion('mira', { x: bx, z: bz }); setTimeout(() => { mirando = false; }, 60); }
 let miradoZ = ZI;
-lienzo.addEventListener('pointerup', suelta); lienzo.addEventListener('pointercancel', () => { dedo = null; });
+lienzo.addEventListener('pointerup', e => { sueltaBolo(e); suelta(e); }); lienzo.addEventListener('pointercancel', e => { sueltaBolo(e); dedo = null; });
 document.addEventListener('touchmove', e => { if (e.target === lienzo) e.preventDefault(); }, { passive: false });
 
 // ---------- Botones ----------
 const entra = async () => { audio(); const c = $('nombre'), n = c.value.trim() || (CASA ? '' : 'Jugador ' + (G.jug.length + 1)); if (!n) { c.focus(); return; } if (CASA) guarda('nombre', n); c.blur(); await accion('entrar', { nombre: n }); if (!CASA) c.value = ''; };
 $('nombre').value = CASA && lee('nombre') || ''; $('entra').onclick = entra; $('nombre').onkeydown = e => { if (e.key === 'Enter') entra(); };
+$('mCla').onclick = () => accion('modo', { modo: 'clasico' }); $('mMed').onclick = () => accion('modo', { modo: 'medida' });
+$('evSi').onclick = () => accion('sorpresas', { si: true }); $('evNo').onclick = () => accion('sorpresas', { si: false });
 $('p5').onclick = () => accion('largo', { n: 5 }); $('p10').onclick = () => accion('largo', { n: 10 });
-$('jugar').onclick = () => { audio(); accion('empezar'); }; $('salir').onclick = () => accion('salir', { i: yo }); $('saltar').onclick = () => accion('saltar', { i: G.turno });
+$('jugar').onclick = () => { audio(); accion('empezar'); }; $('salir').onclick = () => accion('salir', { i: yo }); $('saltar').onclick = () => accion('saltar', { i: G.fase === 'colocar' ? G.colocador : G.turno });
 $('verMarcador').onclick = () => { audio(); abreMarcador(false); };
 $('mSeguir').onclick = () => { audio(); if (fase === 'fin') accion('empezar'); else ver('marcador', false); };
 $('mNueva').onclick = () => { if (fase === 'fin' || confirma) return accion('sala'); confirma = true; $('mNueva').textContent = 'Se acaba para todos. Toca otra vez para confirmar'; };
@@ -371,7 +433,7 @@ function cuadro(t) {
   avanza(dt);
   R.render(E, cam);
 }
-const oido = [];
+const oido = [], vA = new T.Vector3(), vB1 = new T.Vector3(), qA = new T.Quaternion(); let cenit = 0;
 function golpes() {
   let n = 0; oido.sort((a, b) => b[1] - a[1]);
   for (const [tipo, v, x, z] of oido) {
@@ -410,6 +472,10 @@ function avanza(dt) {
   } else if (fase === 'mirar') { const k = 1 - Math.exp(-dt * 14); bx += (bxVe - bx) * k; bz += (bzVe - bz) * k; }
   const b = w.bola, meta = b ? mete(-b.z, 0, L - 2) : 0; camZ += (meta - camZ) * (1 - Math.exp(-dt * (b ? 6 * Math.max(.5, ritmo) : 4)));
   const u = camZ / (L - 2), t = ult / 1000, k = calma ? 0 : sacude * sacude * .07; cam.position.set((b ? b.x : bx) * .12 * (1 - u) + Math.sin(t * 71) * k, 1.5 - u * .06 + (b ? mete(b.y - F.RB, 0, .6) * .3 : 0) + Math.sin(t * 83 + 1) * k, 3.45 - camZ); cam.lookAt(Math.sin(t * 59) * k * .6, .18 + u * .06, -3.6 - camZ * .84); cam.rotation.z += Math.sin(t * 67) * k * .3;
+  ambiente(dt);
+  // Vista desde arriba mientras se colocan los bolos
+  cenit += ((fase === 'colocar' || fase === 'esperar' ? 1 : 0) - cenit) * (1 - Math.exp(-dt * 5)); if (cenit < .001) cenit = 0; lona.visible = cenit < .05; if (fase === 'colocar') enviaBoceto();
+  if (cenit) { const c = suave(cenit); vA.copy(cam.position); vA.lerp(vB1.set(0, 3.2, M + 1), c); qA.copy(cam.quaternion); cam.position.copy(vB1); cam.lookAt(0, 0, M + .42); qA.slerp(cam.quaternion, c); cam.position.copy(vA); cam.quaternion.copy(qA); }
   const zoom = 1 + u * .06 + (1 - ritmo) * .12; if (Math.abs(cam.zoom - zoom) > .0005) { cam.zoom = zoom; cam.updateProjectionMatrix(); }
   luces.forEach((l, i) => l.scale.setScalar(fiesta > 0 ? 1 + .9 * Math.max(0, Math.sin(t * 14 - i % 28 * .7)) * Math.min(1, fiesta) : 1));
   dibujaBolos(); dibujaBola(dt); dibujaMotas(dt * (fase === 'rodando' ? ritmo : 1));
@@ -417,7 +483,7 @@ function avanza(dt) {
 // La máquina: sube los que quedan de pie y barre los caídos al foso
 function maquina(dt) {
   if (recoge < 0) { recoge = 0; if (ac) nota(90, .9, .05, 'sawtooth'); }
-  recoge += dt; const caja = suave(Math.min(1, recoge / .3)), t = suave(Math.max(0, Math.min(1, (recoge - .4) / .75))); barra.visible = true; const z = -L + .5 - t * 1.75; barra.position.set(0, .12 + (1 - caja) * .8 + Math.max(0, recoge - 1.25) * 3, z);
+  recoge += dt; const caja = suave(Math.min(1, recoge / .3)), t = suave(Math.max(0, Math.min(1, (recoge - .4) / .75))); barra.visible = true; const z = -L + 1 - t * 2.25; barra.position.set(0, .12 + (1 - caja) * .8 + Math.max(0, recoge - 1.25) * 3, z);
   if (recoge > .35 && recoge < 1.25) for (const p of w.bolos) if (p.vivo && !F.dePie(p)) { if (p.z > z - .1) { p.z = z - .1; } if (p.z < F.FIN) { p.y -= dt * 3; if (p.y < -.6) p.vivo = false; } }
 }
 let es, tRed;
@@ -425,14 +491,14 @@ async function conectaSala() {
   const mia = lee('anfitrion') === SALA; let guardada = null; if (mia) try { const d = JSON.parse(lee('sala')); if (Array.isArray(d.jug)) guardada = d; } catch {}
   $('carga').textContent = 'Buscando la sala… Si tarda, pide a quien la creó que abra el juego'; $('red').textContent = 'Esperando a quien creó la sala. Tiene que tener el juego abierto';
   sala1 = await entraEnSala({ codigo: SALA, id, anfitrion: mia, guardada, alGuardar: g => guarda('sala', JSON.stringify(g)), alEstado: si => { if (G) ver('red', !si); },
-    alMensaje: m => { if (m.g) { $('carga').hidden = true; recibe(m.g, m.yo); } else if (fase === 'mirar') [bxVe, bzVe] = m.mira; } });
+    alMensaje: m => { if (m.g) { $('carga').hidden = true; recibe(m.g, m.yo); } else if (m.boceto) { if (fase === 'esperar') ponBorrador(m.boceto); } else if (m.mira && fase === 'mirar') [bxVe, bzVe] = m.mira; } });
 }
 // Que la pantalla no se apague mientras se espera el turno
 let despierta; const noDuermas = async () => { try { despierta = await navigator.wakeLock?.request('screen'); } catch {} };
 document.addEventListener('pointerdown', () => { if (!despierta || despierta.released) noDuermas(); });
 function conecta() {
   es?.close(); es = new EventSource('eventos?id=' + id);
-  es.onmessage = e => { clearTimeout(tRed); tRed = 0; ver('red', false); const m = JSON.parse(e.data); if (m.g) { $('carga').hidden = true; recibe(m.g, m.yo); } else if (m.mira !== undefined && fase === 'mirar') [bxVe, bzVe] = m.mira; };
+  es.onmessage = e => { clearTimeout(tRed); tRed = 0; ver('red', false); const m = JSON.parse(e.data); if (m.g) { $('carga').hidden = true; recibe(m.g, m.yo); } else if (m.boceto) { if (fase === 'esperar') ponBorrador(m.boceto); } else if (m.mira !== undefined && fase === 'mirar') [bxVe, bzVe] = m.mira; };
   es.onerror = () => { tRed ||= setTimeout(() => ver('red', true), 2500); if (es.readyState === 2) setTimeout(conecta, 2000); };
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (SALA) sala1?.saluda(); else if (CASA) conecta(); });
@@ -440,6 +506,6 @@ addEventListener('hashchange', () => location.reload());
 colorBola(0);
 if (SALA) conectaSala();
 else if (CASA) conecta();
-else if (EN_RED && !lee('partida')?.includes('"fase":"juego"')) { $('carga').hidden = true; for (const k of ['entrar', 'dentro', 'invita', 'compartir']) ver(k, false); ver('portada', true); }
+else if (EN_RED && !/"fase":"(juego|colocar)"/.test(lee('partida') || '')) { $('carga').hidden = true; for (const k of ['entrar', 'dentro', 'invita', 'compartir']) ver(k, false); ver('portada', true); }
 else solo();
 function solo() { try { const d = JSON.parse(lee('partida')); if (Array.isArray(d.jug) && d.jug.every(j => Array.isArray(j.tiros))) suya = d; } catch {} suya ||= Juego.nueva(); $('carga').hidden = true; recibe(copia(suya), 0); } requestAnimationFrame(cuadro);

@@ -4,7 +4,7 @@
 const raiz = Math.sqrt;
 export const PISTA = 1.05, LARGO = 11, RB = .108, ALTO = .38, CG = .147, PASO = 1 / 240;
 export const BORDE = PISTA / 2, CANAL = .25, FIN = -(LARGO + .264 * 3 + .22); // FIN: donde acaba el suelo y empieza el foso
-const G = 9.81, MB = 6.4, MP = 1.55, IB = .4 * MB * RB * RB, IT = .0137, IA = .0019, RT = .135, CY = .03;
+const G = 9.81, MB = 6.4, MP = 1.55, IT = .0137, IA = .0019, RT = .135, CY = .03;
 // Silueta del bolo: bolas de distinto grosor a lo largo del eje, y un aro en la base para que se tambalee de verdad
 const FORMA = [[.057, .0495], [.0865, .0572], [.1185, .0605], [.156, .055], [.19, .045], [.222, .0305], [.268, .0235], [.3487, .0323]].map(([h, r]) => [h - CG, r]);
 const ARO = [[1, 0], [.5, .8660254], [-.5, .8660254], [-1, 0], [-.5, -.8660254], [.5, -.8660254]].map(([a, b]) => [a * .027, -CG, b * .027]);
@@ -17,11 +17,31 @@ export const SITIOS = [];
 for (let f = 0; f < 4; f++) for (let k = 0; k <= f; k++) SITIOS.push([(k - f / 2) * .305, -(LARGO + f * .264)]);
 
 const cuerpo = (x, y, z, m) => ({ x, y, z, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, qx: 0, qy: 0, qz: 0, qw: 1, ax: 0, ay: 1, az: 0, im: 1 / m, dormido: false, quieto: 0, vivo: true, bolo: true, i: 0 });
-export function mundo(mask, tiro) {
-  const bolos = SITIOS.map(([x, z], i) => { const p = cuerpo(x, CG, z, MP); p.i = i; p.dormido = true; p.vivo = !!(mask >> i & 1); return p; });
-  const w = { bolos, bola: null, t: 0, fin: false, canal: false, contacto: 0, n: 0, c: [] };
+// Eventos sorpresa: cambian la física de la ronda para todos. v = sentido y fuerza, entre -1 y 1
+export const EVENTOS = ['viento', 'hielo', 'luna', 'plomo', 'pluma', 'terremoto', 'niebla'];
+export const evento = e => e && EVENTOS.includes(e.t) && typeof e.v === 'number' && e.v >= -1 && e.v <= 1 ? { t: e.t, v: e.v } : null;
+// Empuje de lado sobre la bola en el instante t
+function empujon(e, t) {
+  if (!e) return 0; if (e.t === 'viento') return e.v * .62;
+  if (e.t === 'terremoto') { const k = t / 1.1 + .25, u = k - Math.floor(k); return (e.v < 0 ? -1 : 1) * 1.5 * (4 * Math.abs(u - .5) - 1); }
+  return 0;
+}
+// Colocaciones a medida: los 10 bolos dentro de la tarima y sin tocarse
+export const TARIMA = { x: BORDE - .065, z0: -(LARGO + .85), z1: -(LARGO - .8) }, HUECO = .128;
+export function colocacion(l) {
+  if (!Array.isArray(l) || l.length !== 10) return null; const o = [];
+  for (const p of l) {
+    if (!Array.isArray(p) || typeof p[0] !== 'number' || typeof p[1] !== 'number') return null; const x = Math.round(p[0] * 1000) / 1000, z = Math.round(p[1] * 1000) / 1000;
+    if (!(Math.abs(x) <= TARIMA.x + .002 && z >= TARIMA.z0 - .002 && z <= TARIMA.z1 + .002)) return null;
+    for (const [a, b] of o) if ((a - x) * (a - x) + (b - z) * (b - z) < (HUECO - .003) * (HUECO - .003)) return null; o.push([x, z]);
+  }
+  return o;
+}
+export function mundo(mask, tiro, sitios, ev) {
+  const bolos = (sitios || SITIOS).map(([x, z], i) => { const p = cuerpo(x, CG, z, MP); p.i = i; p.dormido = true; p.vivo = !!(mask >> i & 1); return p; });
+  const w = { bolos, bola: null, t: 0, fin: false, canal: false, contacto: 0, n: 0, c: [], ev: ev || null, g: ev && ev.t === 'luna' ? 3 : G };
   if (tiro) {
-    const b = w.bola = cuerpo(tiro.x, RB, tiro.z, MB), v = 6 + 5 * tiro.fuerza; b.bolo = false;
+    const b = w.bola = cuerpo(tiro.x, RB, tiro.z, ev && ev.t === 'plomo' ? 13 : ev && ev.t === 'pluma' ? 2.4 : MB), v = 6 + 5 * tiro.fuerza; b.bolo = false;
     b.vz = -v; b.vx = (tiro.meta - tiro.x) / (LARGO + tiro.z) * v; b.vy = vuelo(tiro.fuerza) * 3.1;
     // Sale patinando un poco; el giro lateral agarra cuando se acaba el aceite
     b.wx = -v / RB * .72; b.wz = -b.vx / RB * .72 - tiro.efecto * 56;
@@ -47,7 +67,7 @@ function toca(w, a, b, px, py, pz, nx, ny, nz, hondo, reb, roz) {
 }
 let ix, iy, iz;
 function inv(o, x, y, z) { // inversa de la inercia por un vector
-  if (!o.bolo) { ix = x / IB; iy = y / IB; iz = z / IB; return; }
+  if (!o.bolo) { const k = o.im / (.4 * RB * RB); ix = x * k; iy = y * k; iz = z * k; return; }
   const k = (o.ax * x + o.ay * y + o.az * z) * (1 / IA - 1 / IT); ix = x / IT + k * o.ax; iy = y / IT + k * o.ay; iz = z / IT + k * o.az;
 }
 function parte(o, rx, ry, rz, x, y, z) {
@@ -78,7 +98,7 @@ function suelo(w, o, x, y, z, r, reb, roz) {
       if (dy < 0 && e + r > RT && e > 1e-6) toca(w, o, null, x + s * dx / e * r, y + dy / e * r, z, -s * dx / e, -dy / e, 0, e + r - RT, reb * .5, roz);
     }
   }
-  const p = X + r - BORDE - CANAL; if (p > 0 && z < FALTA) toca(w, o, null, x + s * r, y, z, -s, 0, 0, p, .66, .18);
+  const p = X + r - BORDE - CANAL; if (p > 0 && z < FALTA) toca(w, o, null, x + s * r, y, z, -s, 0, 0, p, .5, .18);
   const f = FIN - .75 - (z - r); if (f > 0) toca(w, o, null, x, y, z - r, 0, 0, 1, f, .12, .5);
 }
 const mezcla = [0, 0, 0];
@@ -99,23 +119,23 @@ const despierta = p => { if (p.dormido) { p.dormido = false; p.quieto = 0; } };
 export function paso(w, ev) {
   const dt = PASO, b = w.bola, ps = w.bolos; w.t += dt; w.n = 0;
   if (b && b.vivo) {
-    b.vy -= G * dt; const aceite = b.z > -LARGO * .52;
-    suelo(w, b, b.x, b.y, b.z, RB, .26, Math.abs(b.x) > BORDE ? .1 : aceite ? .035 : .21);
+    b.vy -= w.g * dt; if (b.z < FALTA && b.z > FIN) b.vx += empujon(w.ev, w.t) * (b.y > RB + .03 ? 2 : 1) * dt; const aceite = b.z > -LARGO * .52 || (w.ev && w.ev.t === 'hielo');
+    suelo(w, b, b.x, b.y, b.z, RB, .26, Math.abs(b.x) > BORDE ? .1 : aceite ? (w.ev && w.ev.t === 'hielo' ? .008 : .035) : .21);
     if (!w.canal && Math.abs(b.x) > BORDE && b.y < RB && b.z < FALTA && b.z > FIN + .9) { w.canal = true; ev && ev.push(['canal', 1, b.x, b.z]); }
   }
   for (const p of ps) if (p.vivo && !p.dormido) {
-    p.vy -= G * dt;
+    p.vy -= w.g * dt;
     if (p.z > FIN && Math.abs(p.x) < BORDE) for (const a of ARO) { gira(p, a); const y = p.y + mezcla[1]; if (y < 0 && y > -.05) toca(w, p, null, p.x + mezcla[0], y, p.z + mezcla[2], 0, 1, 0, -y, .42, .3); }
     for (const [h, r] of FORMA) suelo(w, p, p.x + p.ax * h, p.y + p.ay * h, p.z + p.az * h, r, .46, .24);
   }
-  if (b && b.vivo && b.z < -LARGO + .4) for (const p of ps) if (p.vivo) {
+  if (b && b.vivo && b.z < -LARGO + 1.2) for (const p of ps) if (p.vivo) {
     const dx = p.x - b.x, dy = p.y - b.y, dz = p.z - b.z; if (dx * dx + dy * dy + dz * dz > .13) continue;
-    for (const [h, r] of FORMA) if (esferas(w, p, h, r, b, 0, RB, .74, .12) && !w.contacto) w.contacto = w.t;
+    for (const [h, r] of FORMA) if (esferas(w, p, h, r, b, 0, RB, .66, .12) && !w.contacto) w.contacto = w.t;
   }
   for (let i = 0; i < 10; i++) for (let j = i + 1; j < 10; j++) {
     const p = ps[i], q = ps[j]; if (!p.vivo || !q.vivo || (p.dormido && q.dormido)) continue;
     const dx = p.x - q.x, dy = p.y - q.y, dz = p.z - q.z; if (dx * dx + dy * dy + dz * dz > .24) continue;
-    for (const [h, r] of FORMA) for (const [k, s] of FORMA) esferas(w, p, h, r, q, k, s, .76, .13);
+    for (const [h, r] of FORMA) for (const [k, s] of FORMA) esferas(w, p, h, r, q, k, s, .62, .13);
   }
   // Se reparten los empujones entre todos los contactos hasta que cuadran
   for (let it = 0; it < 10; it++) for (let k = 0; k < w.n; k++) {
@@ -135,7 +155,7 @@ export function paso(w, ev) {
     p.quieto = e < .004 && (p.ay > .996 || p.ay < .9 || p.y < .1) ? p.quieto + dt : 0;
     if (p.quieto > .22) { p.dormido = true; p.vx = p.vy = p.vz = p.wx = p.wy = p.wz = 0; } else if (p.ay > .3 || p.y > .1 || e > .06) activo = true; // tumbado y casi parado: ya no cambia nada
   }
-  if ((b && !activo) || w.t > 6.5) w.fin = true;
+  if ((b && !activo) || w.t > (w.g < 5 ? 8.5 : 6.5)) w.fin = true;
 }
 function mueve(o, dt) {
   o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt;
@@ -145,4 +165,4 @@ function mueve(o, dt) {
   o.ax = 2 * (x * y - w * z); o.ay = 1 - 2 * (x * x + z * z); o.az = 2 * (y * z + w * x);
 }
 // Tiro entero de golpe: lo que usa el ordenador para dar el resultado
-export function resuelve(mask, tiro) { const w = mundo(mask, tiro); while (!w.fin) paso(w); return w; }
+export function resuelve(mask, tiro, sitios, ev) { const w = mundo(mask, tiro, sitios, ev); while (!w.fin) paso(w); return w; }

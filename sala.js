@@ -1,6 +1,6 @@
 // Sala por enlace: un móvil hace de anfitrión y lleva la partida; los demás se conectan estén donde estén.
 // Los mensajes pasan cifrados por dos repetidores públicos (si uno falla queda el otro); la clave va en el propio enlace.
-import * as Juego from './partida.js'; import { ZONA } from './fisica.js';
+import * as Juego from './partida.js'; import { ZONA, colocacion } from './fisica.js';
 const REPETIDORES = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
 const enc = new TextEncoder(), dec = new TextDecoder(), espera = t => new Promise(r => setTimeout(r, t));
 const LETRAS = 'abcdefghijkmnpqrstuvwxyz23456789';
@@ -50,6 +50,7 @@ export async function entraEnSala({ codigo, id, anfitrion, guardada, alGuardar, 
     if (b === null) { if (!anfitrion) manda({ hola: 1 }); else todos(); return; }
     let o; try { o = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, clave, b.slice(12)))); } catch { return; }
     if (cerrada || o.de === id || vistos.has(o.m)) return; vistos.add(o.m); if (vistos.size > 600) vistos.delete(vistos.values().next().value);
+    if (o.boceto) { const l = colocacion(o.boceto); if (l) alMensaje({ boceto: l }); return; }
     if (o.mira) { const v = (x, a, z) => typeof x === 'number' && Number.isFinite(x) ? Math.min(z, Math.max(a, x)) : a; alMensaje({ mira: [v(o.mira[0], -ZONA.x, ZONA.x), v(o.mira[1], ZONA.z0, ZONA.z1)] }); return; }
     if (anfitrion) {
       if (typeof o.de !== 'string' || !/^[0-9a-f]{24}$/.test(o.de)) return;
@@ -71,6 +72,7 @@ export async function entraEnSala({ codigo, id, anfitrion, guardada, alGuardar, 
   } else relojes.push(setInterval(() => { manda({ aqui: 1 }); if (ahora() - ultimo > 12000 * ritmo && contacto !== false) alEstado(contacto = false); }, 3500 * ritmo));
   return {
     async pide(que, d = {}) {
+      if (que === 'boceto') { manda({ boceto: d.sitios }); return true; }
       if (que === 'mira') { manda({ mira: [d.x, d.z] }); return true; }
       if (anfitrion) return decide({ que, ...d }, id);
       const p = azar(); for (let k = 0; k < 6; k++) { const t = new Promise(r => pendientes.set(p, r)); manda({ pide: { que, ...d }, p }); const v = await Promise.race([t, espera(1500)]); if (v !== undefined) { pendientes.delete(p); return v; } } pendientes.delete(p); return false;
