@@ -4,6 +4,7 @@ import { cuadros, actual, total } from './puntos.js';
 import * as Juego from './partida.js';
 import { FONDOS, DATOS } from './fondos.js';
 import { BOLAS, CARAS, DIBUJOS, NOMBRES, abreCaras, hayCaras, piel, mini } from './bolas.js';
+import { conSemilla, hornea } from './horno.js';
 import { creaEfectos } from './efectos.js';
 import { entraEnSala, codigoNuevo } from './sala.js';
 
@@ -111,11 +112,17 @@ function tablas(g, w, h, filas, tonos) {
 // La pista es algo transparente y debajo hay una copia de bolos y bola al revés: así brilla
 const madera = tela(512, 2048, (g, w, h) => {
   tablas(g, w, h, 9, ['#e9b777', '#e2aa66', '#efc487', '#dba05c']);
-  g.fillStyle = '#167e78';
-  for (let i = -3; i <= 3; i++) { const x = w / 2 + i * w / 7.6, y = h * (1 - (.29 - Math.abs(i) * .022)); g.beginPath(); g.moveTo(x, y - 40); g.lineTo(x + 13, y); g.lineTo(x, y + 14); g.lineTo(x - 13, y); g.fill(); }
+  flechas(g, w, h);
 });
+function flechas(g, w, h) {
+  g.fillStyle = '#167e78';
+  for (let i = -3; i <= 3; i++) { const x = w / 2 + i * w / 7.6, y = h * (1 - (.29 - Math.abs(i) * .022)); g.beginPath(); const a = w / 39, b = h / 51; g.moveTo(x, y - b); g.lineTo(x + a, y); g.lineTo(x, y + b * .35); g.lineTo(x - a, y); g.fill(); }
+}
 const largoP = -F.FIN;
 const suelo = pon(new T.PlaneGeometry(A, largoP), new T.MeshPhongMaterial({ map: madera, transparent: true, opacity: .86, shininess: 70, specular: '#5a4630' }), 0, 0, -largoP / 2); suelo.rotation.x = -Math.PI / 2;
+// Sobre la pista también caen las sombras del sitio
+const luzPista = { uL: { value: null }, uM: { value: new T.Matrix3() }, uK: { value: 0 } };
+suelo.material.onBeforeCompile = s => { Object.assign(s.uniforms, luzPista); s.vertexShader = s.vertexShader.replace('void main() {', 'uniform mat3 uM; varying vec2 vL;\nvoid main() { vec4 enM = modelMatrix * vec4(position, 1.); vL = (uM * vec3(enM.x, enM.z, 1.)).xy;'); s.fragmentShader = s.fragmentShader.replace('void main() {', 'uniform sampler2D uL; uniform float uK; varying vec2 vL;\nvoid main() {').replace('#include <opaque_fragment>', 'if (uK > 0.) outgoingLight *= mix(vec3(1.), texture2D(uL, vL).rgb * uK, .5);\n#include <opaque_fragment>'); };
 const antes = pon(new T.PlaneGeometry(A * 2.6, 3.4), mate('#fff', { map: tela(512, 512, (g, w, h) => tablas(g, w, h, 3, ['#c98b57', '#c08050', '#d29762'])) }), 0, .002, 1.7 + .12); antes.rotation.x = -Math.PI / 2;
 pon(new T.BoxGeometry(A * 2.6, .012, .035), mate('#3b1f3f'), 0, .004, .12);
 // Materiales que cambian de color con el fondo elegido
@@ -130,6 +137,15 @@ for (const s of [-1, 1]) {
 pon(new T.PlaneGeometry(14, 21 - L - 1.6), mLado, 0, .015, -(21 + L + 1.6) / 2).rotation.x = -Math.PI / 2;
 pon(new T.PlaneGeometry(1.8, 1.1), new T.MeshBasicMaterial({ color: '#2b1430', fog: false }), 0, .45, -L - 1.55);
 pon(new T.PlaneGeometry(40, 60), mFoso, 0, -.75, -20).rotation.x = -Math.PI / 2;
+// Lo fijo que comparten todos los sitios y al que Blender también le calcula la luz
+// Madera hecha en Blender; mientras llega, o si no llega, se ven las tablas dibujadas
+(async () => { try {
+  const im = await createImageBitmap(new Blob([Uint8Array.from(atob((await import('./madera.js')).default), c => c.charCodeAt(0))], { type: 'image/webp' })), alto = Math.min(4096, R.capabilities.maxTextureSize);
+  const cambia = (m, w, h, f) => { const t = tela(w, h, f); m.map?.dispose(); m.map = t; m.needsUpdate = true; for (const o of decor?.children || []) for (const q of o.children) if (q.material?.map && q.userData.de === m) { q.material.map = t; q.material.needsUpdate = true; } };
+  cambia(suelo.material, 1024, alto, (g, w, h) => { for (let i = 0; i < 4; i++) g.drawImage(im, 0, i * h / 4, w, h / 4); flechas(g, w, h); });
+  cambia(antes.material, 1024, 1024, (g, w, h) => { const a = w / 2.6; for (let i = 0; i < 3; i++) g.drawImage(im, i * a, 0, a, h * .87), g.drawImage(im, i * a, h * .87, a, h * .87); });
+} catch (e) { console.warn('sin madera', e.message); } })();
+const base = E.children.filter(o => o.isMesh && o !== suelo && !o.material.isMeshBasicMaterial);
 // Toldo de rayas con ondas
 const toldo = (c1, c2) => tela(512, 200, (g, w, h) => { const n = 10, a = w / n; for (let i = 0; i < n; i++) { g.fillStyle = i % 2 ? c2 : c1; g.fillRect(i * a, 0, a + 1, h - a / 2); g.beginPath(); g.arc(i * a + a / 2, h - a / 2, a / 2, 0, 7); g.fill(); } const q = g.createLinearGradient(0, 0, 0, h); q.addColorStop(0, '#0000'); q.addColorStop(.75, '#3b1f3f00'); q.addColorStop(1, '#3b1f3f66'); g.globalCompositeOperation = 'source-atop'; g.fillStyle = q; g.fillRect(0, 0, w, h); });
 const lona = pon(new T.PlaneGeometry(2.05, .62), mate('#fff', { map: toldo('#ff6b57', '#fff3de'), transparent: true, side: T.DoubleSide }), 0, 1.02, -L + .32); lona.rotation.x = -.5;
@@ -138,7 +154,8 @@ const fondo = pon(new T.PlaneGeometry(22, 22), new T.MeshBasicMaterial({ fog: fa
 let puesto = '', decor = null, mueve = null;
 function decorado(id) {
   if (!DATOS[id]) id = 'verbena'; if (id === puesto) return; puesto = id; const d = DATOS[id];
-  if (decor) { E.remove(decor); decor.traverse(o => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { m.map?.dispose(); m.dispose(); } o.dispose?.(); }); }
+  for (const m of base) m.visible = true; luzPista.uK.value = 0;
+  if (decor) { E.remove(decor); decor.traverse(o => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { m.map?.dispose(); m.lightMap?.dispose(); m.dispose(); } o.dispose?.(); }); }
   decor = new T.Group(); E.add(decor); luces.length = 0; fondo.material.map?.dispose(); fondo.material.map = tela(1024, 1024, d.cielo); fondo.material.needsUpdate = true;
   if (d.pared) { fondo.scale.setScalar(6.4 / 22); fondo.position.set(0, 3.2, -15.5); } else { fondo.scale.setScalar(1); fondo.position.set(0, 4.4, -21); }
   velo.position.z = fondo.position.z + .4;
@@ -146,7 +163,8 @@ function decorado(id) {
   mCanal.color.set(d.canal); mBorde.color.set(d.borde); mMampara.color.set(d.mampara); mFoso.color.set(d.foso); lona.material.map.dispose(); lona.material.map = toldo(...d.lona);
   mLado.map?.dispose(); mLado.map = null; const l = d.lado; mLado.color.set(l.pinta ? '#fff' : l);
   if (l.pinta) { const t = tela(l.tam || 256, l.tam || 256, l.pinta); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(...l.rep); if (l.nitido) t.magFilter = T.NearestFilter; mLado.map = t; } mLado.needsUpdate = true;
-  mueve = d.monta({ T, g: decor, pon, mate, tela, luces, L }) || null; mueve?.(0); for (const l of luces) if (!l.userData.hdr) { l.userData.hdr = true; l.material.color.multiplyScalar(2.1); }
+  mueve = conSemilla(id, () => d.monta({ T, g: decor, pon, mate, tela, luces, L })) || null; mueve?.(0); for (const l of luces) if (!l.userData.hdr) { l.userData.hdr = true; l.material.color.multiplyScalar(2.1); }
+  const mio = decor; hornea(T, id, base, decor).then(h => { if (!h) return; if (decor !== mio) return h.tex.dispose(); for (const m of h.tapa) m.visible = false; mio.add(h.grupo); luzPista.uL.value = h.tex; luzPista.uM.value.set(...h.pista.k.flat()).transpose(); luzPista.uK.value = h.max / h.pista.ref; reflejos(); }).catch(() => {}); reflejos();
   aire.material.color.set(AIRE[id]); tono(); const te = $('telon'); te.style.setProperty('--c', d.bruma); if (!calma) te.animate?.([{ opacity: 1 }, { opacity: 0 }], { duration: 650, easing: 'ease-out' });
 }
 // Cortina de niebla delante del pueblo
@@ -177,6 +195,14 @@ const sombra = s => { const m = pon(new T.PlaneGeometry(s, s), matS, 0, .004, 0)
 const espejo = new T.Group(); espejo.scale.y = -1; E.add(espejo);
 const vB = F.SITIOS.map(() => ({ a: pon(geoB, matB, 0, 0, 0), b: pon(geoB, matB2, 0, 0, 0, espejo), s: sombra(.2) }));
 const matBola = new T.MeshPhysicalMaterial({ roughness: .34, envMap: entorno, envMapIntensity: .3, clearcoat: 1, clearcoatRoughness: .03 }), geoBola = new T.SphereGeometry(F.RB, 48, 32);
+// La bola y los bolos reflejan el sitio de verdad en el que están
+let pmrem = null, reflejo = null; const focos = new T.Group(); for (const [x, y, z, a, b] of [[-2.4, 5, 2, 1.2, 4], [2.4, 5, 2, 1.2, 4], [0, 5, -7, 4, .8]]) { const l = new T.Mesh(new T.BoxGeometry(a, .1, b), new T.MeshBasicMaterial({ color: new T.Color('#fff2d8').multiplyScalar(6), fog: false })); l.position.set(x, y, z); focos.add(l); }
+function reflejos() {
+  if (!entorno) return; const ve = [vBola, vBola2, espejo, suelo, sBola, ...vB.flatMap(v => [v.a, v.s])], ant = ve.map(o => o.visible), fo = E.background; try {
+    pmrem ||= new T.PMREMGenerator(R); for (const o of ve) o.visible = false; suelo.visible = true; E.add(focos); E.background = hemi.color.clone().multiplyScalar(.8); E.position.set(0, -.5, 6); const t = pmrem.fromScene(E, .02, .05, 60);
+    reflejo?.dispose(); reflejo = t; matB.envMap = matBola.envMap = t.texture; matB.envMapIntensity = .7; matBola.envMapIntensity = .5; } catch (e) { console.warn('sin reflejos del sitio', e.message); }
+  E.position.set(0, 0, 0); E.background = fo; E.remove(focos); ve.forEach((o, i) => { o.visible = ant[i]; }); R.setRenderTarget(null);
+}
 const pieles = new Map();
 function pielDe(d, i) { const k = d + i; if (!pieles.has(k)) { const t = new T.CanvasTexture(piel(d, COLORES[i])); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; pieles.set(k, t); } return pieles.get(k); }
 const vBola = pon(geoBola, matBola, 0, F.RB, 0), vBola2 = pon(geoBola, matBola, 0, F.RB, 0, espejo), sBola = sombra(.36);
