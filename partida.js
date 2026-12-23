@@ -1,8 +1,8 @@
 // La partida en sí: quién está, a quién le toca y qué tira cada tiro. La usan el ordenador (varios móviles) y el móvil suelto.
-import * as F from './fisica.js'; import { cuadros, actual, dePie } from './puntos.js';
+import * as F from './fisica.js'; import { FONDOS } from './fondos.js'; import { BOLAS } from './bolas.js'; import { cuadros, actual, dePie } from './puntos.js';
 const cuenta = v => v.toString(2).replace(/0/g, '').length;
 // modo 'medida': al empezar cada ronda alguien coloca los bolos (fase 'colocar') y todos tiran a eso. ronda = último cuadro ya colocado
-export const nueva = (n = 5, jug = [], modo = 'clasico', sorpresas = true) => ({ partida: Date.now(), seq: 0, fase: 'sala', n, modo, turno: 0, colocador: 0, ronda: -1, sitios: null, sorpresas, evento: null, rondaEv: -1, ult: null, jug });
+export const nueva = (n = 5, jug = [], modo = 'clasico', sorpresas = true, fondo = 'verbena', fondoDe = '') => ({ partida: Date.now(), seq: 0, fase: 'sala', n, modo, fondo, fondoDe, turno: 0, colocador: 0, ronda: -1, sitios: null, sorpresas, evento: null, rondaEv: -1, ult: null, jug });
 const limpios = l => l.map(j => ({ ...j, tiros: [], mask: 1023, fuera: false, ausente: false }));
 // Tira quien lleve menos cuadros; en empate, el primero de la lista. Quien vuelve se pone al día.
 export function turno(G) {
@@ -21,14 +21,16 @@ export function accion(G, i, m, con = () => true) {
   const yo = G.jug[i], { que } = m;
   if (que === 'entrar') {
     const nombre = String(m.nombre ?? '').replace(/[\p{C}]/gu, '').trim().slice(0, 12); if (G.fase !== 'sala' || !nombre || (!yo && G.jug.length >= 5)) return null;
-    if (yo) yo.nombre = nombre; else G.jug.push({ id: m.id, nombre, tiros: [], mask: 1023, fuera: false, ausente: false }); return G;
+    const dib = BOLAS.includes(m.dib) ? m.dib : 'ola'; if (yo) { yo.nombre = nombre; yo.dib = dib; } else G.jug.push({ id: m.id, nombre, dib, tiros: [], mask: 1023, fuera: false, ausente: false }); return G;
   }
-  if (que === 'sala') return !yo && G.jug.some(con) ? null : nueva(G.n, limpios(G.jug.filter(con)), G.modo, G.sorpresas);
+  if (que === 'sala') return !yo && G.jug.some(con) ? null : nueva(G.n, limpios(G.jug.filter(con)), G.modo, G.sorpresas, G.fondo, G.fondoDe);
   if (!yo) return null;
   if (que === 'salir') { if (G.fase !== 'sala') return null; G.jug.splice(i, 1); return G; }
   if (que === 'largo') { if (G.fase !== 'sala' || ![5, 10].includes(m.n)) return null; G.n = m.n; return G; }
-  if (que === 'empezar') { if (G.fase === 'juego' || G.fase === 'colocar') return null; const g = nueva(G.n, limpios(G.jug.filter(con)), G.modo, G.sorpresas); if (!g.jug.length) return null; turno(g); return g; }
+  if (que === 'empezar') { if (G.fase === 'juego' || G.fase === 'colocar') return null; const g = nueva(G.n, limpios(G.jug.filter(con)), G.modo, G.sorpresas, G.fondo, G.fondoDe); if (!g.jug.length) return null; turno(g); return g; }
   if (que === 'modo') { if (G.fase !== 'sala' || !['clasico', 'medida'].includes(m.modo)) return null; G.modo = m.modo; return G; }
+  if (que === 'bola') { if (G.fase !== 'sala' || !BOLAS.includes(m.dib)) return null; yo.dib = m.dib; return G; }
+  if (que === 'fondo') { if (G.fase !== 'sala' || !FONDOS.includes(m.fondo)) return null; G.fondo = m.fondo; G.fondoDe = yo.nombre; return G; }
   if (que === 'sorpresas') { if (G.fase !== 'sala') return null; G.sorpresas = !!m.si; return G; }
   if (que === 'colocar') { const l = F.colocacion(m.sitios); if (G.fase !== 'colocar' || i !== G.colocador || !l) return null; ponBolos(G, l); return G; }
   if (que === 'saltar' && G.fase === 'colocar') { const j = G.jug[G.colocador]; if (m.i !== G.colocador || !j.ausente) return null; j.fuera = true; turno(G); return G; }

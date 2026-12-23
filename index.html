@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html data-red lang="es"><head><meta charset="utf-8">
 <title>Bowling conjunto</title>
-<meta name="claude:search" content="Juego de bolos en 3D para móvil, de 1 a 5 personas por turnos. Se mueve la bola con el dedo por la zona de lanzamiento y se lanza con un gesto hacia los bolos: con efecto si se curva y volando si se le da muy fuerte. Física realista, cámara lenta y marcador clásico. Hay eventos sorpresa, como viento o niebla, y un modo en el que cada ronda alguien coloca los bolos. Bolera de verbena al atardecer. También: bowling, bolera, bolos.">
+<meta name="claude:search" content="Juego de bolos en 3D para móvil, de 1 a 5 personas por turnos. Se mueve la bola con el dedo por la zona de lanzamiento y se lanza con un gesto hacia los bolos: con efecto si se curva y volando si se le da muy fuerte. Física realista, cámara lenta y marcador clásico. Hay eventos sorpresa, como viento o niebla, y un modo en el que cada ronda alguien coloca los bolos. Se elige el fondo: verbena, Tailandia, Auckland, desierto, tienda de zapatos, central de máquinas o mundo de bloques. Los que miran mandan aplausos y risas. También: bowling, bolera, bolos.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;900&display=swap">
 <style>
@@ -56,12 +56,18 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 #anuncio{position:absolute;inset:36% 0 auto;padding:18px 20px 20px;background:var(--menta);color:#04211e;text-align:center;pointer-events:none;animation:pop .4s cubic-bezier(.2,1.6,.4,1)}#anuncio p{margin:6px 0 0;font-size:17px}#anuncio h2{font-size:38px}
 #editor{position:absolute;inset:auto 0 0;padding:12px 14px calc(16px + env(safe-area-inset-bottom,0px));background:linear-gradient(#33203a00,#33203af2 26%);display:grid;gap:12px}
 #formas{display:flex;gap:8px;overflow-x:auto;touch-action:pan-x;padding-top:20px}#formas button{flex:none;background:#33203af2;padding:6px 10px;display:grid;gap:3px;justify-items:center;font-size:13px}#formas svg{width:46px;height:46px;background:#e2aa66;border-radius:7px}
+#bolas{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}#bolas button{padding:3px;border-radius:50%;background:#0000;aspect-ratio:1}#bolas canvas{width:100%;height:auto;display:block}#bolas button[aria-pressed=true]{background:var(--crema)}#bTex.falta{background:var(--coral);color:#35110c;border-radius:12px;padding:8px}
+.fila.b::before{display:none}.fila canvas{flex:none;width:44px;height:44px}
+#fondos{display:flex;gap:8px;overflow-x:auto;touch-action:pan-x pan-y;margin:-4px -18px 0;padding:3px 18px 6px}#fondos button{flex:none;width:104px;background:#ffffff24;padding:5px 5px 7px;display:grid;gap:4px;align-content:start;font-size:13px;line-height:1.15}#fondos canvas{width:100%;height:66px;border-radius:10px;display:block}#fondos button[aria-pressed=true]{background:var(--menta);outline:3px solid var(--crema)}
+#reacciones{position:absolute;inset:auto 0 calc(66px + env(safe-area-inset-bottom,0px));display:flex;justify-content:center;gap:8px;pointer-events:none}#reacciones button{pointer-events:auto;width:50px;height:48px;padding:0;font-size:26px;line-height:1;background:#33203ad9;touch-action:manipulation}#reacciones button:active{transform:scale(1.25)}
+#vuelan{position:absolute;inset:0;overflow:hidden;pointer-events:none}#vuelan div{position:absolute;bottom:135px;font-size:52px;line-height:1;text-align:center;transform:translateX(-50%);animation:vuela 2.3s ease-out both}#vuelan span{display:block;width:fit-content;margin:4px auto 0;font-size:14px;line-height:1.3;background:var(--c);color:#241529;border-radius:10px;padding:1px 9px}
+@keyframes vuela{0%{transform:translate(-50%,40px) scale(.2);opacity:0}14%{transform:translate(-50%,0) scale(1.25);opacity:1}24%{transform:translate(-50%,-20px) scale(1)}70%{opacity:1}100%{transform:translate(calc(-50% + var(--d)),-44vh) scale(.9);opacity:0}}
 #compartir{background:var(--menta);color:#04211e;box-shadow:0 5px 0 #0d6b62;font-size:20px;overflow-wrap:anywhere}
 .quita{padding:0 14px}
 .caja{display:grid;gap:10px}#dir{font-size:25px;-webkit-user-select:text;user-select:text}
-#saltar{position:absolute;inset:auto 16px calc(74px + env(safe-area-inset-bottom,0px));background:var(--crema);color:var(--tinta)}
+#saltar{position:absolute;inset:auto 16px calc(124px + env(safe-area-inset-bottom,0px));background:var(--crema);color:var(--tinta)}
 #red{position:absolute;inset:auto 0 0;padding:14px;background:var(--coral);color:#35110c;text-align:center;z-index:9}
-@media(prefers-reduced-motion:reduce){.pop,#anuncio{animation:none}}
+@media(prefers-reduced-motion:reduce){.pop,#anuncio{animation:none}#vuelan div{animation:quieta 2.3s both}@keyframes quieta{80%{opacity:1}100%{opacity:0}}}
 </style></head><body>
 <main id="mesa">
 <canvas id="pista" aria-label="Pista de bolos"></canvas>
@@ -69,6 +75,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 <div id="ayuda" hidden><span>Mueve la bola por la zona y lánzala hacia los bolos. Si le das muy fuerte, vuela</span></div>
 <div id="bajo" hidden><button id="verMarcador">Marcador</button><div id="info"></div><button id="sonido">Sonido: sí</button></div>
 <div id="cinta" hidden><div id="cintaTexto" style="margin-bottom:8px"></div><div id="cintaTira"></div></div>
+<div id="vuelan" aria-hidden="true"></div><div id="reacciones" hidden></div>
 <div id="anuncio" hidden><h2 id="aNombre"></h2><p id="aTexto"></p></div>
 <div id="editor" hidden><div id="formas"></div><button id="colocado" class="ok">Así se quedan</button></div>
 <div id="pop" class="pop" hidden></div>
@@ -76,10 +83,12 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 <div id="red" hidden>Buscando el ordenador… Comprueba el wifi</div>
 <section id="menu" class="capa"><h1>Bowling conjunto</h1><p id="carga">Entrando en la bolera…</p>
 <div id="portada" class="caja" hidden><button id="crear" class="ok">Crear sala para mis amigos</button><button id="aqui" class="sec">Jugar todos en este móvil</button></div>
+<div id="elige" class="caja" hidden><p id="bTex">Elige tu bola</p><div id="bolas"></div></div>
 <div id="entrar" class="caja" hidden><label for="nombre">Tu nombre</label><input id="nombre" maxlength="12" autocomplete="off" enterkeyhint="done"><button id="entra" class="ok">Entrar</button></div>
 <button id="compartir" class="ok comp" hidden>Compartir enlace con amigos</button>
-<p id="estado"></p><div id="gente" class="caja"></div>
+<p id="estado"></p><div id="gente" class="caja"></div><p id="fTex" aria-live="polite"></p>
 <div id="dentro" class="caja" hidden><div class="op"><span>Modo</span><button id="mCla">Clásico</button><button id="mMed">Bolos a medida</button></div><p id="mTex" hidden>En cada ronda uno coloca los bolos como quiera y todos tiran a eso</p>
+<div class="op"><span>Fondo</span></div><div id="fondos"></div>
 <div class="op"><span>Eventos sorpresa</span><button id="evSi">Sí</button><button id="evNo">No</button></div>
 <div class="op"><span>Partida</span><button id="p5">Corta, 5 cuadros</button><button id="p10">Entera, 10</button></div>
 <button id="jugar" class="ok">Empezar con los que estamos</button><button id="salir" class="sec">Salir</button></div>

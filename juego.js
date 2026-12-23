@@ -2,6 +2,8 @@ import * as T from './three.module.min.js';
 import * as F from './fisica.js';
 import { cuadros, actual, total } from './puntos.js';
 import * as Juego from './partida.js';
+import { FONDOS, DATOS } from './fondos.js';
+import { BOLAS, CARAS, DIBUJOS, NOMBRES, abreCaras, hayCaras, piel, mini } from './bolas.js';
 import { entraEnSala, codigoNuevo } from './sala.js';
 
 const $ = id => document.getElementById(id), ver = (id, v) => { $(id).hidden = !v; };
@@ -12,13 +14,16 @@ const crea = (tag, txt, cls) => { const e = document.createElement(tag); if (txt
 // ---------- Conexión con el ordenador, que lleva la partida ----------
 const guarda = (k, v) => { try { localStorage.setItem('bowling-' + k, v); } catch {} }, lee = k => { try { return localStorage.getItem('bowling-' + k); } catch { return null; } };
 const id = lee('id') || Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''); guarda('id', id);
+let elegida = ''; // dibujo de bola que he elegido y aún no he usado
 let G = null, yo = -1;        // partida que se está enseñando y mi número de jugador (-1 = miro)
 let cola = [], tras = null;   // tiros que aún no he enseñado, y partida que toca tras el tiro en marcha
 let mudo = lee('mudo') === '1', fase = 'cargando'; // entrar, sala, apuntar, enviando, mirar, rodando, resultado, fin
 const nombre = i => G.jug[i].nombre;
 // Con el ordenador de bolera, cada uno en su móvil (CASA); si no, todo pasa en este móvil y os lo vais pasando
 // CASA vale también para las salas por enlace: cada uno juega en su móvil
-const EN_RED = document.documentElement.dataset.red !== undefined, SALA = EN_RED && location.hash.match(/^#sala-([a-z2-9]{20})$/)?.[1];
+const EN_RED = document.documentElement.dataset.red !== undefined, trozos = location.hash.match(/^#(?:sala-([a-z2-9]{20})|amigos)(?:\.([\w-]{43}))?$/) || [], SALA = EN_RED && trozos[1];
+// La clave de las fotos solo viaja en el enlace privado; se recuerda en este móvil
+const CLAVEC = trozos[2] || document.documentElement.dataset.caras || lee('caras') || ''; if (trozos[2]) guarda('caras', CLAVEC);
 let sala1 = null; const CASA = !!SALA || document.documentElement.dataset.casa !== undefined, esYo = i => CASA && i === yo;
 let suya = null; // la partida de este móvil cuando no hay ordenador
 const copia = o => JSON.parse(JSON.stringify(o));
@@ -27,13 +32,13 @@ function enLocal(que, datos) {
   suya = g; guarda('partida', JSON.stringify(g)); recibe(copia(g), g.turno); return true;
 }
 async function accion(que, datos = {}) {
-  if (!CASA) return que === 'mira' || que === 'boceto' || enLocal(que, datos);
+  if (!CASA) return que === 'mira' || que === 'reac' || que === 'boceto' || enLocal(que, datos);
   if (SALA) return sala1 ? sala1.pide(que, datos) : false;
   try { const r = await fetch('accion', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, que, ...datos }) }); return r.ok; } catch { return false; }
 }
 
 // ---------- Sonido ----------
-let ac, sal, rodar, rodarF, maderas, golpeB;
+let ac, sal, rodar, rodarF, maderas, golpeB, palmas;
 const azar = (a, b) => a + Math.random() * (b - a);
 function trozo(dur, f) { const b = ac.createBuffer(1, ac.sampleRate * dur | 0, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = f(i / ac.sampleRate); return b; }
 function audio() {
@@ -45,15 +50,16 @@ function audio() {
     // Madera hueca: varios tonos que se apagan muy deprisa más un chasquido
     maderas = [1, 1.09, .93, 1.17, .86].map(k => { const m = [[780, 1, 42], [1430, .7, 60], [2310, .5, 85], [3520, .3, 130], [410, .5, 38]].map(([f, a, q]) => [f * k * azar(.97, 1.03) * 6.283, a, q]); return trozo(.16, t => m.reduce((v, [w, a, q]) => v + Math.sin(w * t) * a * Math.exp(-t * q), 0) * .3 + azar(-1, 1) * Math.exp(-t * 420) * .5); });
     golpeB = trozo(.4, t => Math.sin(6.283 * (62 * t + 5 * (1 - Math.exp(-t * 30)) / 3)) * Math.exp(-t * 11) * .9 + azar(-1, 1) * Math.exp(-t * 160) * .5);
+    { const ps = Array.from({ length: 26 }, () => [azar(0, 1), azar(.4, 1)]); palmas = trozo(1.2, t => ps.reduce((v, [p, a]) => t > p && t < p + .05 ? v + azar(-1, 1) * a * Math.exp(-(t - p) * 130) : v, 0) * .6 * Math.min(1, (1.2 - t) * 3)); }
     let l = 0; const s = ac.createBufferSource(); s.buffer = trozo(1.5, t => (l += (azar(-1, 1) - l) * .08) * 3.2 * (1 + .25 * Math.sin(t * 6.283 * 8))); s.loop = true;
     rodarF = ac.createBiquadFilter(); rodarF.type = 'lowpass'; rodar = ac.createGain(); rodar.gain.value = 0; s.connect(rodarF).connect(rodar).connect(sal); s.start();
   } catch { ac = null; }
   ac?.resume?.().catch(() => {});
 }
-function nota(f, dur, vol, tipo = 'triangle', t = 0) {
+function nota(f, dur, vol, tipo = 'triangle', t = 0, f2 = 0) {
   if (!ac || mudo) return;
   const o = ac.createOscillator(), g = ac.createGain(), a = ac.currentTime + t;
-  o.type = tipo; o.frequency.value = f; g.gain.setValueAtTime(.0001, a); g.gain.linearRampToValueAtTime(vol, a + .008); g.gain.exponentialRampToValueAtTime(.001, a + dur); o.connect(g).connect(sal); o.start(a); o.stop(a + dur);
+  o.type = tipo; o.frequency.value = f; if (f2) { o.frequency.setValueAtTime(f, a); o.frequency.exponentialRampToValueAtTime(f2, a + dur); } g.gain.setValueAtTime(.0001, a); g.gain.linearRampToValueAtTime(vol, a + .008); g.gain.exponentialRampToValueAtTime(.001, a + dur); o.connect(g).connect(sal); o.start(a); o.stop(a + dur);
 }
 function suena(b, vol, tono, x = 0) {
   if (!ac || mudo || vol < .012) return; const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = b; s.playbackRate.value = tono; g.gain.value = Math.min(1, vol);
@@ -69,8 +75,8 @@ try { R = new T.WebGLRenderer({ canvas: lienzo, antialias: true, powerPreference
 catch (e) { $('carga').textContent = 'Este navegador no puede dibujar en 3D. Prueba con Chrome o Safari actualizados.'; throw e; }
 R.setPixelRatio(Math.min(2, devicePixelRatio || 1));
 const E = new T.Scene(), cam = new T.PerspectiveCamera(52, .5, .05, 80);
-E.fog = new T.Fog('#b0506a', 12, 34);
-E.add(new T.HemisphereLight('#ffe9d6', '#7a4a6a', 2.1));
+E.fog = new T.Fog('#b0506a', 12, 34); const nieblaN = new T.Color('#b0506a');
+const hemi = new T.HemisphereLight('#ffe9d6', '#7a4a6a', 2.1); E.add(hemi);
 const sol = new T.DirectionalLight('#fff0d0', 2.2); sol.position.set(-3, 6, 4); E.add(sol);
 function tela(w, h, pinta) { const c = document.createElement('canvas'); c.width = w; c.height = h; pinta(c.getContext('2d'), w, h); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t; }
 const mate = (color, o = {}) => new T.MeshLambertMaterial({ color, ...o });
@@ -91,38 +97,36 @@ const largoP = -F.FIN;
 const suelo = pon(new T.PlaneGeometry(A, largoP), new T.MeshPhongMaterial({ map: madera, transparent: true, opacity: .86, shininess: 70, specular: '#5a4630' }), 0, 0, -largoP / 2); suelo.rotation.x = -Math.PI / 2;
 const antes = pon(new T.PlaneGeometry(A * 2.6, 3.4), mate('#fff', { map: tela(512, 512, (g, w, h) => tablas(g, w, h, 3, ['#c98b57', '#c08050', '#d29762'])) }), 0, .002, 1.7 + .12); antes.rotation.x = -Math.PI / 2;
 pon(new T.BoxGeometry(A * 2.6, .012, .035), mate('#3b1f3f'), 0, .004, .12);
-const luces = [];
+// Materiales que cambian de color con el fondo elegido
+const luces = [], mCanal = mate('#46264b', { side: T.DoubleSide }), mBorde = mate('#1fa79a'), mLado = mate('#7d3c5a'), mMampara = mate('#ff7d63'), mFoso = mate('#2b1430');
 for (const s of [-1, 1]) {
-  const c = pon(new T.CylinderGeometry(.135, .135, largoP, 12, 1, true, Math.PI / 2, Math.PI), mate('#46264b', { side: T.DoubleSide }), s * (A / 2 + .125), .03, -largoP / 2); c.rotation.x = -Math.PI / 2;
-  pon(new T.BoxGeometry(.12, .1, largoP), mate('#1fa79a'), s * (A / 2 + .31), .02, -largoP / 2);
-  pon(new T.BoxGeometry(5, .1, largoP), mate('#7d3c5a'), s * (A / 2 + 2.87), -.03, -largoP / 2);
-  // Mamparas junto a los bolos
-  pon(new T.BoxGeometry(.08, .95, 1.7), mate('#ff7d63'), s * (A / 2 + F.CANAL + .04), .47, -L - .4);
-  // Farolillos
-  const hilo = [], bom = new T.SphereGeometry(.055, 10, 8);
-  for (let k = 0; k <= 32; k++) {
-    const z = 1 - k * .4, u = (k % 8) / 8, y = 1.62 - Math.sin(u * Math.PI) * .32; hilo.push(new T.Vector3(s * 1.5, y, z));
-    if (k % 8 === 0) pon(new T.CylinderGeometry(.022, .03, 1.65, 8), mate('#46264b'), s * 1.5, .8, z);
-    else luces.push(pon(bom, new T.MeshBasicMaterial({ color: ['#ffe7a3', '#ff9b80', '#8fe8d4'][k % 3], fog: false }), s * 1.5, y - .07, z));
-  }
-  E.add(new T.Line(new T.BufferGeometry().setFromPoints(hilo), new T.LineBasicMaterial({ color: '#46264b' })));
+  const c = pon(new T.CylinderGeometry(.135, .135, largoP, 12, 1, true, Math.PI / 2, Math.PI), mCanal, s * (A / 2 + .125), .03, -largoP / 2); c.rotation.x = -Math.PI / 2;
+  pon(new T.BoxGeometry(.12, .1, largoP), mBorde, s * (A / 2 + .31), .02, -largoP / 2);
+  pon(new T.BoxGeometry(5, .1, largoP + 1.6), mLado, s * (A / 2 + 2.87), -.03, -(largoP + 1.6) / 2);
+  pon(new T.BoxGeometry(.08, .95, 1.7), mMampara, s * (A / 2 + F.CANAL + .04), .47, -L - .4); // mamparas junto a los bolos
+  pon(new T.PlaneGeometry(6, 5), mLado, s * 3.9, .015, 1.9).rotation.x = -Math.PI / 2;
 }
+pon(new T.PlaneGeometry(14, 21 - L - 1.6), mLado, 0, .015, -(21 + L + 1.6) / 2).rotation.x = -Math.PI / 2;
 pon(new T.PlaneGeometry(1.8, 1.1), new T.MeshBasicMaterial({ color: '#2b1430', fog: false }), 0, .45, -L - 1.55);
-pon(new T.PlaneGeometry(40, 60), mate('#2b1430'), 0, -.75, -20).rotation.x = -Math.PI / 2;
+pon(new T.PlaneGeometry(40, 60), mFoso, 0, -.75, -20).rotation.x = -Math.PI / 2;
 // Toldo de rayas con ondas
-const toldo = tela(512, 200, (g, w, h) => { const n = 10, a = w / n; for (let i = 0; i < n; i++) { g.fillStyle = i % 2 ? '#fff3de' : '#ff6b57'; g.fillRect(i * a, 0, a + 1, h - a / 2); g.beginPath(); g.arc(i * a + a / 2, h - a / 2, a / 2, 0, 7); g.fill(); } const q = g.createLinearGradient(0, 0, 0, h); q.addColorStop(0, '#0000'); q.addColorStop(.75, '#3b1f3f00'); q.addColorStop(1, '#3b1f3f66'); g.globalCompositeOperation = 'source-atop'; g.fillStyle = q; g.fillRect(0, 0, w, h); });
-const lona = pon(new T.PlaneGeometry(2.05, .62), mate('#fff', { map: toldo, transparent: true, side: T.DoubleSide }), 0, 1.02, -L + .32); lona.rotation.x = -.5;
-// Cielo y pueblo
-const cielo = tela(1024, 1024, (g, w, h) => {
-  const q = g.createLinearGradient(0, 0, 0, h * .8); q.addColorStop(0, '#4a2a66'); q.addColorStop(.45, '#c4527a'); q.addColorStop(.8, '#ff9a6b'); q.addColorStop(1, '#ffd08a'); g.fillStyle = q; g.fillRect(0, 0, w, h);
-  g.fillStyle = '#fff3deb0'; for (let i = 0; i < 70; i++) g.fillRect(Math.random() * w, Math.random() * h * .32, 2.5, 2.5);
-  g.fillStyle = '#fff0cf'; g.beginPath(); g.arc(w * .63, h * .44, 46, 0, 7); g.fill();
-  g.fillStyle = '#a04870'; g.beginPath(); g.moveTo(0, h * .72); g.bezierCurveTo(w * .25, h * .5, w * .4, h * .74, w * .6, h * .63); g.bezierCurveTo(w * .8, h * .54, w * .9, h * .7, w, h * .6); g.lineTo(w, h); g.lineTo(0, h); g.fill();
-  let x = 0; while (x < w) { const a = 34 + Math.random() * 40, y = h * (.66 + Math.random() * .06); g.fillStyle = '#5a2a55'; g.fillRect(x, y, a, h); g.beginPath(); g.moveTo(x - 5, y); g.lineTo(x + a / 2, y - 24); g.lineTo(x + a + 5, y); g.fill(); g.fillStyle = '#ffd98a'; for (let j = 0; j < 3; j++) if (Math.random() < .6) g.fillRect(x + 8 + (j % 2) * 16, y + 12 + j * 16, 7, 9); x += a; }
-  g.fillStyle = '#5a2a55'; g.fillRect(w * .4, h * .53, 46, h * .3); g.beginPath(); g.moveTo(w * .4 - 6, h * .53); g.lineTo(w * .4 + 23, h * .46); g.lineTo(w * .4 + 52, h * .53); g.fill(); g.fillStyle = '#ffd98a'; g.beginPath(); g.arc(w * .4 + 23, h * .57, 11, 0, 7); g.fill();
-});
-const fondo = pon(new T.PlaneGeometry(22, 22), new T.MeshBasicMaterial({ map: cielo, fog: false }), 0, 4.4, -21);
-
+const toldo = (c1, c2) => tela(512, 200, (g, w, h) => { const n = 10, a = w / n; for (let i = 0; i < n; i++) { g.fillStyle = i % 2 ? c2 : c1; g.fillRect(i * a, 0, a + 1, h - a / 2); g.beginPath(); g.arc(i * a + a / 2, h - a / 2, a / 2, 0, 7); g.fill(); } const q = g.createLinearGradient(0, 0, 0, h); q.addColorStop(0, '#0000'); q.addColorStop(.75, '#3b1f3f00'); q.addColorStop(1, '#3b1f3f66'); g.globalCompositeOperation = 'source-atop'; g.fillStyle = q; g.fillRect(0, 0, w, h); });
+const lona = pon(new T.PlaneGeometry(2.05, .62), mate('#fff', { map: toldo('#ff6b57', '#fff3de'), transparent: true, side: T.DoubleSide }), 0, 1.02, -L + .32); lona.rotation.x = -.5;
+// Lo que se ve al fondo. fondos.js trae los dibujos y los objetos de cada sitio
+const fondo = pon(new T.PlaneGeometry(22, 22), new T.MeshBasicMaterial({ fog: false }), 0, 4.4, -21);
+let puesto = '', decor = null, mueve = null;
+function decorado(id) {
+  if (!DATOS[id]) id = 'verbena'; if (id === puesto) return; puesto = id; const d = DATOS[id];
+  if (decor) { E.remove(decor); decor.traverse(o => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { m.map?.dispose(); m.dispose(); } o.dispose?.(); }); }
+  decor = new T.Group(); E.add(decor); luces.length = 0; fondo.material.map?.dispose(); fondo.material.map = tela(1024, 1024, d.cielo); fondo.material.needsUpdate = true;
+  if (d.pared) { fondo.scale.setScalar(6.4 / 22); fondo.position.set(0, 3.2, -15.5); } else { fondo.scale.setScalar(1); fondo.position.set(0, 4.4, -21); }
+  velo.position.z = fondo.position.z + .4;
+  nieblaN.set(d.bruma); hemi.color.set(d.luz[0]); hemi.groundColor.set(d.luz[1]); hemi.intensity = d.luz[2]; sol.color.set(d.sol[0]); sol.intensity = d.sol[1];
+  mCanal.color.set(d.canal); mBorde.color.set(d.borde); mMampara.color.set(d.mampara); mFoso.color.set(d.foso); lona.material.map.dispose(); lona.material.map = toldo(...d.lona);
+  mLado.map?.dispose(); mLado.map = null; const l = d.lado; mLado.color.set(l.pinta ? '#fff' : l);
+  if (l.pinta) { const t = tela(l.tam || 256, l.tam || 256, l.pinta); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(...l.rep); if (l.nitido) t.magFilter = T.NearestFilter; mLado.map = t; } mLado.needsUpdate = true;
+  mueve = d.monta({ T, g: decor, pon, mate, tela, luces, L }) || null; mueve?.(0);
+}
 // Cortina de niebla delante del pueblo
 const velo = pon(new T.PlaneGeometry(24, 24), new T.MeshBasicMaterial({ color: '#d9cfd8', transparent: true, opacity: 0, fog: false }), 0, 4.4, -20.5); velo.visible = false;
 // Bolos y bola, con su reflejo y su sombra
@@ -151,9 +155,10 @@ const sombra = s => { const m = pon(new T.PlaneGeometry(s, s), matS, 0, .004, 0)
 const espejo = new T.Group(); espejo.scale.y = -1; E.add(espejo);
 const vB = F.SITIOS.map(() => ({ a: pon(geoB, matB, 0, 0, 0), b: pon(geoB, matB2, 0, 0, 0, espejo), s: sombra(.2) }));
 const matBola = new T.MeshPhysicalMaterial({ roughness: .3, envMap: entorno, envMapIntensity: .6, clearcoat: 1, clearcoatRoughness: .03 }), geoBola = new T.SphereGeometry(F.RB, 48, 32);
-const texBola = COLORES.map(c => tela(256, 128, (g, w, h) => { g.fillStyle = c; g.fillRect(0, 0, w, h); g.fillStyle = '#fff3de'; g.beginPath(); for (let x = 0; x <= w; x += 4) g.lineTo(x, h * .5 + Math.sin(x / w * Math.PI * 4) * 22 - 7); for (let x = w; x >= 0; x -= 4) g.lineTo(x, h * .5 + Math.sin(x / w * Math.PI * 4) * 22 + 7); g.fill(); g.fillStyle = '#2b1430'; for (const [x, y] of [[62, 26], [76, 26], [69, 40]]) { g.beginPath(); g.ellipse(x, y, 5, 4, 0, 0, 7); g.fill(); } }));
+const pieles = new Map();
+function pielDe(d, i) { const k = d + i; if (!pieles.has(k)) { const t = new T.CanvasTexture(piel(d, COLORES[i])); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; pieles.set(k, t); } return pieles.get(k); }
 const vBola = pon(geoBola, matBola, 0, F.RB, 0), vBola2 = pon(geoBola, matBola, 0, F.RB, 0, espejo), sBola = sombra(.36);
-const colorBola = i => { colorAct = i; matBola.map = texBola[i]; matBola.needsUpdate = true; };
+const colorBola = i => { colorAct = i; matBola.map = pielDe(G?.jug[i]?.dib || elegida || 'ola', i); matBola.needsUpdate = true; };
 
 // Sombras de verdad solo en la zona de los bolos
 R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap; R.shadowMap.autoUpdate = false;
@@ -205,7 +210,7 @@ function dibujaBola(dt) {
 }
 // Marca en el suelo de la zona por la que se puede mover la bola
 const zona = pon(new T.PlaneGeometry(F.ZONA.x * 2 + .3, F.ZONA.z1 - F.ZONA.z0 + .3), new T.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, map: tela(256, 256, (g, w, h) => { g.strokeStyle = '#fff3de'; g.lineWidth = 5; g.fillStyle = '#fff3de38'; g.beginPath(); g.roundRect ? g.roundRect(6, 6, w - 12, h - 12, 34) : g.rect(6, 6, w - 12, h - 12); g.fill(); g.stroke(); }) }), 0, .0035, (F.ZONA.z0 + F.ZONA.z1) / 2); zona.rotation.x = -Math.PI / 2;
-let xAnt = 0, zAnt = ZI, colorAct = 0; const gBola = new T.Quaternion().setFromEuler(new T.Euler(.7, .3, 0));
+let xAnt = 0, zAnt = ZI, colorAct = 0; const frente = new T.Quaternion().setFromEuler(new T.Euler(-.42, 0, 0)), gBola = frente.clone(); // el dibujo empieza mirando a quien tira
 function talla() {
   const w = lienzo.clientWidth, h = lienzo.clientHeight; if (!w || !h) return;
   R.setSize(w, h, false); cam.aspect = w / h; cam.fov = Math.min(66, Math.max(50, 50 + (.56 - cam.aspect) * 60)); cam.updateProjectionMatrix();
@@ -227,7 +232,7 @@ function hud() {
     $('info').textContent = `${pone ? (esYo(activo) ? 'Coloca los bolos' : j.nombre + ' coloca los bolos') : esYo(activo) ? 'Te toca' : 'Tira ' + j.nombre}. ${pone ? 'Ronda' : 'Cuadro'} ${c + 1} de ${G.n}`;
     $('saltar').textContent = `${j.nombre} no está. Seguir sin esperar`; ver('saltar', yo >= 0 && j.ausente && activo !== yo && (fase === 'mirar' || fase === 'esperar'));
   } else ver('saltar', false);
-  $('sonido').textContent = 'Sonido: ' + (mudo ? 'no' : 'sí'); ver('bajo', activo >= 0 && fase !== 'colocar');
+  $('sonido').textContent = 'Sonido: ' + (mudo ? 'no' : 'sí'); ver('bajo', activo >= 0 && fase !== 'colocar'); ver('reacciones', activo >= 0 && ['mirar', 'rodando', 'resultado', 'esperar'].includes(fase) && (CASA || fase !== 'esperar'));
   if (G?.fase === 'fin' && fase === 'fin') ver('mSeguir', yo >= 0);
 }
 function abreMarcador(fin) {
@@ -243,18 +248,46 @@ function abreMarcador(fin) {
 // ---------- Sala ----------
 function sala() {
   const dentro = CASA ? yo >= 0 : G.jug.length > 0, lleno = G.jug.length >= 5; ver('entrar', CASA ? !dentro : !lleno); ver('dentro', dentro); ver('invita', CASA && !SALA); ver('compartir', !!SALA); ver('portada', false);
-  $('dir').textContent = G.dir || location.host;
-  $('gente').replaceChildren(...G.jug.map((j, i) => { const f = crea('div', undefined, 'fila' + (j.con === false ? ' no' : '')); f.style.setProperty('--c', COLORES[i]); f.append(crea('span', j.nombre + (esYo(i) ? ' (tú)' : ''))); if (!CASA) { const b = crea('button', 'Quitar', 'sec quita'); b.onclick = () => accion('salir', { i }); f.append(b); } return f; }));
+  $('dir').textContent = G.dir || location.host; ver('elige', CASA ? dentro || !lleno : !lleno); pintaBolas(); colorBola(Math.max(0, yo));
+  $('gente').replaceChildren(...G.jug.map((j, i) => { const f = crea('div', undefined, 'fila b' + (j.con === false ? ' no' : '')); f.style.setProperty('--c', COLORES[i]); f.append(mini(j.dib, COLORES[i], 88), crea('span', j.nombre + (esYo(i) ? ' (tú)' : ''))); if (!CASA) { const b = crea('button', 'Quitar', 'sec quita'); b.onclick = () => accion('salir', { i }); f.append(b); } return f; }));
   $('estado').textContent = CASA ? (G.jug.length ? `${G.jug.length} de 5 en la bolera` : 'Todavía no ha entrado nadie') : G.jug.length ? 'Os vais pasando este móvil' : 'De 1 a 5 jugadores en este móvil';
   $('entra').disabled = lleno; $('entra').textContent = CASA ? (lleno ? 'Ya sois cinco' : 'Entrar') : 'Añadir jugador'; $('entra').className = dentro ? 'sec' : 'ok'; $('jugar').textContent = CASA ? 'Empezar con los que estamos' : '¡A jugar!'; ver('salir', CASA);
   const med = G.modo === 'medida'; $('mCla').setAttribute('aria-pressed', !med); $('mMed').setAttribute('aria-pressed', med); ver('mTex', med);
+  const fo = DATOS[G.fondo] ? G.fondo : 'verbena'; pintaMinis(); [...$('fondos').children].forEach((b, i) => b.setAttribute('aria-pressed', FONDOS[i] === fo)); $('fTex').textContent = `Fondo: ${DATOS[fo].nombre}` + (CASA && G.fondoDe ? `. Lo ha elegido ${G.fondoDe}` : '');
   $('evSi').setAttribute('aria-pressed', G.sorpresas !== false); $('evNo').setAttribute('aria-pressed', G.sorpresas === false);
   $('p5').setAttribute('aria-pressed', G.n === 5); $('p10').setAttribute('aria-pressed', G.n === 10);
 }
 
+let hechas = '';
+// Botones para elegir bola. Hay que elegir una antes de entrar; dentro de la sala se puede cambiar
+function pintaBolas() {
+  const l = hayCaras() ? BOLAS : DIBUJOS, i = CASA && yo >= 0 ? yo : Math.min(4, G.jug.length), mia = CASA && yo >= 0 ? G.jug[yo].dib : elegida, k = l.length + '-' + i;
+  if (k !== hechas) { hechas = k; $('bolas').replaceChildren(...l.map(d => { const b = crea('button'); b.append(mini(d, COLORES[i])); b.setAttribute('aria-label', NOMBRES[d]); b.onclick = () => { audio(); if (ac) suena(golpeB, .18, 1.5); vibra(8); elegida = d; if (CASA && yo >= 0) accion('bola', { dib: d }); else { pintaBolas(); colorBola(i); } }; return b; })); }
+  [...$('bolas').children].forEach((b, n) => b.setAttribute('aria-pressed', l[n] === mia)); $('bTex').textContent = mia ? `Tu bola: ${NOMBRES[mia]}` : 'Elige tu bola'; if (mia) $('bTex').className = '';
+}
+let minis = false;
+function pintaMinis() { // una foto pequeña de cada fondo
+  if (minis) return; minis = true; $('fondos').append(...FONDOS.map(f => {
+    const b = crea('button'), c = crea('canvas'); c.width = 188; c.height = 132; const g = c.getContext('2d'), d = DATOS[f], e = d.pared ? 188 / 1024 : 300 / 1024; g.save(); g.scale(e, e); g.translate(d.pared ? 0 : -200, d.pared ? -190 : -275); d.cielo(g, 1024, 1024); g.restore();
+    b.append(c, crea('span', d.nombre)); b.onclick = () => { audio(); if (ac) suena(maderas[2], .16, 1.1); accion('fondo', { fondo: f }); }; return b;
+  }));
+}
+
+// ---------- Reacciones ----------
+const REAC = [['👏', 'Aplaudir'], ['😂', 'Reír'], ['😱', '¡Uuuh!'], ['👎', 'Abuchear'], ['🔥', '¡Qué tiro!']]; let reacT = 0, reacS = 0;
+$('reacciones').append(...REAC.map(([e, n], i) => { const b = crea('button', e); b.setAttribute('aria-label', n); b.onclick = () => { const a = Date.now(); if (a - reacT < 350) return; reacT = a; audio(); vibra(10); reacciona(i, CASA ? yo : -1, true); accion('reac', { t: i }); }; return b; }));
+function reacciona(i, de, mia) {
+  const v = $('vuelan'), d = crea('div', REAC[i][0]), j = G?.jug[de]; d.style.left = azar(14, 86) + '%'; d.style.setProperty('--d', azar(-40, 40) + 'px'); d.style.setProperty('--c', j ? COLORES[de] : '#fff3de');
+  if (CASA) d.append(crea('span', mia ? 'Tú' : j ? j.nombre : 'Público')); if (v.children.length > 13) v.children[0].remove(); v.append(d); setTimeout(() => d.remove(), 2300); sonidoReac(i);
+}
+function sonidoReac(i) {
+  const a = Date.now(); if (!ac || mudo || a - reacS < 130) return; reacS = a;
+  if (i === 0) suena(palmas, .3, azar(.94, 1.08)); else if (i === 1) for (let k = 0; k < 5; k++) nota(430 - k * 28, .11, .09, 'triangle', k * .12, 330 - k * 24); else if (i === 2) nota(300, .8, .1, 'sine', 0, 760); else if (i === 3) { nota(170, .8, .045, 'sawtooth', 0, 105); nota(176, .8, .04, 'sawtooth', .03, 110); } else { nota(392, .2, .09); nota(587, .2, .09, 'triangle', .08); nota(784, .4, .1, 'triangle', .16); }
+}
+
 // ---------- Turnos ----------
 let confirma = false, bxVe = 0, bzVe = ZI, previsto = false; // previsto: mi tiro ya rueda y aún no ha contestado el ordenador
-function prepara(mask, sitios) { w = F.mundo(mask, null, sitios); w.bolos.forEach(marca0); bx = bxVe = agarre = vbx = vbz = 0; bz = bzVe = ZI; xAnt = bx; zAnt = bz; dedo = null; previsto = false; sube = calma ? 1 : 0; recoge = -1; barra.visible = false; ritmo = 1; lento = 0; ver('cinta', false); ver('pop', false); }
+function prepara(mask, sitios) { w = F.mundo(mask, null, sitios); w.bolos.forEach(marca0); bx = bxVe = agarre = vbx = vbz = 0; bz = bzVe = ZI; xAnt = bx; zAnt = bz; gBola.copy(frente); dedo = null; previsto = false; sube = calma ? 1 : 0; recoge = -1; barra.visible = false; ritmo = 1; lento = 0; ver('cinta', false); ver('pop', false); }
 // ---------- Eventos sorpresa ----------
 const TEXTO = {
   viento: v => ['¡Viento!', `Sopla ${Math.abs(v) > .78 ? 'fuerte ' : ''}hacia la ${v > 0 ? 'derecha' : 'izquierda'}. Apunta al otro lado`, `Viento ${v > 0 ? 'hacia la derecha' : 'hacia la izquierda'}`],
@@ -262,7 +295,7 @@ const TEXTO = {
   plomo: () => ['¡Bola de plomo!', 'Pesa el doble y arrasa con lo que toca', 'Bola de plomo'], pluma: () => ['¡Bola pluma!', 'Pesa muy poco y los bolos la desvían', 'Bola pluma'],
   terremoto: () => ['¡Terremoto!', 'La pista tiembla y la bola va haciendo eses', 'Terremoto'], niebla: () => ['¡Niebla!', 'No verás los bolos hasta que estés cerca', 'Niebla'] };
 let anunciado = '', rAnuncio, evVis = null, bruma = 0, prisa = 0;
-const nieblaN = new T.Color('#b0506a'), nieblaG = new T.Color('#d9cfd8'), hielo = new T.Color('#bfe9ff'), blanco = new T.Color('#fff'), plomo = new T.Color('#8d8a99');
+const nieblaG = new T.Color('#d9cfd8'), hielo = new T.Color('#bfe9ff'), blanco = new T.Color('#fff'), plomo = new T.Color('#8d8a99');
 function muestraEvento() {
   const e = (G.fase === 'juego' || G.fase === 'colocar') && F.evento(G.evento); evVis = e || null; ver('evento', e); if (!e) return ver('anuncio', false);
   const [n, d, c] = TEXTO[e.t](e.v), k = G.partida + '-' + G.rondaEv; $('evento').textContent = c; if (k === anunciado) return; anunciado = k;
@@ -277,6 +310,7 @@ function ambiente(dt) {
 }
 // Pone la pantalla tal como está la partida, sin animar tiros
 function coloca() {
+  decorado(G.fondo);
   if (!CASA) yo = G.fase === 'juego' ? G.turno : G.fase === 'colocar' ? G.colocador : 0;
   for (const k of ['menu', 'marcador', 'ayuda', 'pop', 'cinta', 'editor']) ver(k, false); cogido = -1;
   if (G.fase === 'sala') { fase = 'sala'; prepara(1023); colorBola(Math.max(0, yo)); camZ = 0; ver('menu', true); sala(); }
@@ -286,7 +320,7 @@ function coloca() {
     popea(!CASA ? `Coloca ${nombre(yo)}` : fase === 'colocar' ? 'Colocas tú' : `Coloca ${nombre(G.colocador)}`, true); musica([523, 698]); if (fase === 'colocar') vibra(120); const g = G; setTimeout(() => { if (G === g || fase === 'colocar' || fase === 'esperar') ver('pop', false); }, 1300);
   }
   else {
-    prepara(G.jug[G.turno].mask, G.sitios); colorBola(G.turno); const mio = G.turno === yo; fase = mio ? 'apuntar' : 'mirar'; if (mio) { bx = xAnt = azar(-.3, .3); mirado = 9; } // cada turno la bola espera en un sitio distinto
+    prepara(G.jug[G.turno].mask, G.sitios); colorBola(G.turno); const mio = G.turno === yo; fase = mio ? 'apuntar' : 'mirar'; if (mio) { bx = xAnt = bxVe = azar(-.3, .3); mirado = 9; } // cada turno la bola espera en un sitio distinto
     if (mio) { ver('ayuda', G.jug[yo].tiros.length < 3); if (!cuadros(G.jug[yo].tiros, G.n)[actual(G.jug[yo].tiros, G.n)].tiros.length) { popea(CASA ? '¡Te toca!' : G.jug.length > 1 ? `Tira ${nombre(yo)}` : '¡A tirar!', !CASA); musica([659, 880]); try { navigator.vibrate?.(120); } catch {} setTimeout(() => { if (fase === 'apuntar') ver('pop', false); }, 1300); } }
   }
   muestraEvento(); hud();
@@ -298,7 +332,7 @@ function recibe(g, quien) {
   const ult = cola.at(-1) || tras || G, cambioYo = CASA && quien !== yo; if (CASA) yo = quien;
   if (ult && !cambioYo && g.partida === ult.partida && g.seq === ult.seq) {
     if (cola.length) cola[cola.length - 1] = g; else if (ocupado()) tras = g;
-    else { const otro = g.turno !== G.turno || g.fase !== G.fase; G = g; if (otro) coloca(); else if (g.fase === 'sala') sala(); hud(); }
+    else { const otro = g.turno !== G.turno || g.fase !== G.fase; G = g; if (otro) coloca(); else if (g.fase === 'sala') { decorado(G.fondo); sala(); } hud(); }
   } else if (ult && !cambioYo && g.partida === ult.partida && g.seq === ult.seq + 1) { cola.push(g); procesa(); }
   else { cola = []; tras = null; ruido(0); G = g; coloca(); }
 }
@@ -406,7 +440,7 @@ lienzo.addEventListener('pointerup', e => { sueltaBolo(e); suelta(e); }); lienzo
 document.addEventListener('touchmove', e => { if (e.target === lienzo) e.preventDefault(); }, { passive: false });
 
 // ---------- Botones ----------
-const entra = async () => { audio(); const c = $('nombre'), n = c.value.trim() || (CASA ? '' : 'Jugador ' + (G.jug.length + 1)); if (!n) { c.focus(); return; } if (CASA) guarda('nombre', n); c.blur(); await accion('entrar', { nombre: n }); if (!CASA) c.value = ''; };
+const entra = async () => { audio(); const c = $('nombre'), n = c.value.trim() || (CASA ? '' : 'Jugador ' + (G.jug.length + 1)); if (!elegida) { $('bTex').textContent = 'Primero elige tu bola'; $('bTex').className = 'falta'; $('elige').scrollIntoView?.({ block: 'center' }); return; } if (!n) { c.focus(); return; } if (CASA) guarda('nombre', n); c.blur(); const dib = elegida; if (!CASA) { elegida = ''; c.value = ''; } await accion('entrar', { nombre: n, dib }); };
 $('nombre').value = CASA && lee('nombre') || ''; $('entra').onclick = entra; $('nombre').onkeydown = e => { if (e.key === 'Enter') entra(); };
 $('mCla').onclick = () => accion('modo', { modo: 'clasico' }); $('mMed').onclick = () => accion('modo', { modo: 'medida' });
 $('evSi').onclick = () => accion('sorpresas', { si: true }); $('evNo').onclick = () => accion('sorpresas', { si: false });
@@ -415,7 +449,7 @@ $('jugar').onclick = () => { audio(); accion('empezar'); }; $('salir').onclick =
 $('verMarcador').onclick = () => { audio(); abreMarcador(false); };
 $('mSeguir').onclick = () => { audio(); if (fase === 'fin') accion('empezar'); else ver('marcador', false); };
 $('mNueva').onclick = () => { if (fase === 'fin' || confirma) return accion('sala'); confirma = true; $('mNueva').textContent = 'Se acaba para todos. Toca otra vez para confirmar'; };
-$('crear').onclick = () => { const c = codigoNuevo(); guarda('anfitrion', c); guarda('sala', ''); location.hash = 'sala-' + c; };
+$('crear').onclick = () => { const c = codigoNuevo(); guarda('anfitrion', c); guarda('sala', ''); location.hash = 'sala-' + c + (hayCaras() ? '.' + CLAVEC : ''); };
 $('aqui').onclick = () => { audio(); solo(); };
 $('compartir').onclick = async () => {
   const url = location.href; try { if (navigator.share) { await navigator.share({ title: 'Bowling conjunto', text: 'Entra a jugar a los bolos', url }); return; } } catch (e) { if (e.name === 'AbortError') return; }
@@ -477,6 +511,7 @@ function avanza(dt) {
   cenit += ((fase === 'colocar' || fase === 'esperar' ? 1 : 0) - cenit) * (1 - Math.exp(-dt * 5)); if (cenit < .001) cenit = 0; lona.visible = cenit < .05; if (fase === 'colocar') enviaBoceto();
   if (cenit) { const c = suave(cenit); vA.copy(cam.position); vA.lerp(vB1.set(0, 3.2, M + 1), c); qA.copy(cam.quaternion); cam.position.copy(vB1); cam.lookAt(0, 0, M + .42); qA.slerp(cam.quaternion, c); cam.position.copy(vA); cam.quaternion.copy(qA); }
   const zoom = 1 + u * .06 + (1 - ritmo) * .12; if (Math.abs(cam.zoom - zoom) > .0005) { cam.zoom = zoom; cam.updateProjectionMatrix(); }
+  if (mueve && !calma) mueve(t);
   luces.forEach((l, i) => l.scale.setScalar(fiesta > 0 ? 1 + .9 * Math.max(0, Math.sin(t * 14 - i % 28 * .7)) * Math.min(1, fiesta) : 1));
   dibujaBolos(); dibujaBola(dt); dibujaMotas(dt * (fase === 'rodando' ? ritmo : 1));
 }
@@ -491,19 +526,20 @@ async function conectaSala() {
   const mia = lee('anfitrion') === SALA; let guardada = null; if (mia) try { const d = JSON.parse(lee('sala')); if (Array.isArray(d.jug)) guardada = d; } catch {}
   $('carga').textContent = 'Buscando la sala… Si tarda, pide a quien la creó que abra el juego'; $('red').textContent = 'Esperando a quien creó la sala. Tiene que tener el juego abierto';
   sala1 = await entraEnSala({ codigo: SALA, id, anfitrion: mia, guardada, alGuardar: g => guarda('sala', JSON.stringify(g)), alEstado: si => { if (G) ver('red', !si); },
-    alMensaje: m => { if (m.g) { $('carga').hidden = true; recibe(m.g, m.yo); } else if (m.boceto) { if (fase === 'esperar') ponBorrador(m.boceto); } else if (m.mira && fase === 'mirar') [bxVe, bzVe] = m.mira; } });
+    alMensaje: m => { if (m.g) { $('carga').hidden = true; recibe(m.g, m.yo); } else if (m.reac !== undefined) reacciona(m.reac, m.de); else if (m.boceto) { if (fase === 'esperar') ponBorrador(m.boceto); } else if (m.mira && fase === 'mirar') [bxVe, bzVe] = m.mira; } });
 }
 // Que la pantalla no se apague mientras se espera el turno
 let despierta; const noDuermas = async () => { try { despierta = await navigator.wakeLock?.request('screen'); } catch {} };
 document.addEventListener('pointerdown', () => { if (!despierta || despierta.released) noDuermas(); });
 function conecta() {
   es?.close(); es = new EventSource('eventos?id=' + id);
-  es.onmessage = e => { clearTimeout(tRed); tRed = 0; ver('red', false); const m = JSON.parse(e.data); if (m.g) { $('carga').hidden = true; recibe(m.g, m.yo); } else if (m.boceto) { if (fase === 'esperar') ponBorrador(m.boceto); } else if (m.mira !== undefined && fase === 'mirar') [bxVe, bzVe] = m.mira; };
+  es.onmessage = e => { clearTimeout(tRed); tRed = 0; ver('red', false); const m = JSON.parse(e.data); if (m.g) { $('carga').hidden = true; recibe(m.g, m.yo); } else if (m.reac !== undefined) reacciona(m.reac, m.de); else if (m.boceto) { if (fase === 'esperar') ponBorrador(m.boceto); } else if (m.mira !== undefined && fase === 'mirar') [bxVe, bzVe] = m.mira; };
   es.onerror = () => { tRed ||= setTimeout(() => ver('red', true), 2500); if (es.readyState === 2) setTimeout(conecta, 2000); };
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (SALA) sala1?.saluda(); else if (CASA) conecta(); });
 addEventListener('hashchange', () => location.reload());
-colorBola(0);
+colorBola(0); decorado('verbena');
+if (CLAVEC) abreCaras(CLAVEC).then(() => { pieles.forEach(t => t.dispose()); pieles.clear(); colorBola(colorAct); if (G?.fase === 'sala') sala(); }).catch(e => console.warn('sin fotos', e.message));
 if (SALA) conectaSala();
 else if (CASA) conecta();
 else if (EN_RED && !/"fase":"(juego|colocar)"/.test(lee('partida') || '')) { $('carga').hidden = true; for (const k of ['entrar', 'dentro', 'invita', 'compartir']) ver(k, false); ver('portada', true); }

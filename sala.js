@@ -36,7 +36,7 @@ function repetidor(url, tema, alLlegar) {
 export async function entraEnSala({ codigo, id, anfitrion, guardada, alGuardar, alMensaje, alEstado, repetidores = REPETIDORES, ritmo = 1 }) {
   const h = async t => new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(t + codigo)));
   const tema = 'bolos-conjunto/' + Array.from((await h('tema:')).slice(0, 12), b => b.toString(16).padStart(2, '0')).join(''), clave = await crypto.subtle.importKey('raw', await h('clave:'), 'AES-GCM', false, ['encrypt', 'decrypt']);
-  const vistos = new Set(), pendientes = new Map(), hechos = new Map(), latido = new Map(), relojes = []; let G = anfitrion ? guardada || Juego.nueva() : null, ultimo = 0, contacto = null, rs = [], cerrada = false;
+  const vistos = new Set(), pendientes = new Map(), hechos = new Map(), latido = new Map(), reacs = new Map(), relojes = []; let visto = null; let G = anfitrion ? guardada || Juego.nueva() : null, ultimo = 0, contacto = null, rs = [], cerrada = false;
   const ahora = () => Date.now();
   async function manda(o) { const iv = crypto.getRandomValues(new Uint8Array(12)), c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, clave, enc.encode(JSON.stringify({ ...o, m: azar(), de: id })))), b = new Uint8Array(12 + c.length); b.set(iv); b.set(c, 12); return rs.map(r => r.manda(b)).some(Boolean); }
   const con = j => j.id === id || ahora() - (latido.get(j.id) || 0) < 11000 * ritmo;
@@ -50,6 +50,9 @@ export async function entraEnSala({ codigo, id, anfitrion, guardada, alGuardar, 
     if (b === null) { if (!anfitrion) manda({ hola: 1 }); else todos(); return; }
     let o; try { o = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, clave, b.slice(12)))); } catch { return; }
     if (cerrada || o.de === id || vistos.has(o.m)) return; vistos.add(o.m); if (vistos.size > 600) vistos.delete(vistos.values().next().value);
+    if (o.reac !== undefined) { // aplausos, risas… también de quien solo mira
+      const a = ahora(); if (!Number.isInteger(o.reac) || o.reac < 0 || o.reac > 4 || a - (reacs.get(o.de) || 0) < 200) return; reacs.set(o.de, a); if (reacs.size > 60) reacs.delete(reacs.keys().next().value); alMensaje({ reac: o.reac, de: (G || visto)?.jug.findIndex(j => j.id === o.de) ?? -1 }); return;
+    }
     if (o.boceto) { const l = colocacion(o.boceto); if (l) alMensaje({ boceto: l }); return; }
     if (o.mira) { const v = (x, a, z) => typeof x === 'number' && Number.isFinite(x) ? Math.min(z, Math.max(a, x)) : a; alMensaje({ mira: [v(o.mira[0], -ZONA.x, ZONA.x), v(o.mira[1], ZONA.z0, ZONA.z1)] }); return; }
     if (anfitrion) {
@@ -59,7 +62,7 @@ export async function entraEnSala({ codigo, id, anfitrion, guardada, alGuardar, 
       if (o.pide) { if (!hechos.has(o.p)) { hechos.set(o.p, decide(o.pide, o.de)); if (hechos.size > 200) hechos.delete(hechos.keys().next().value); } manda({ r: o.p, ok: hechos.get(o.p) }); }
     } else {
       if (o.g || o.r) { ultimo = ahora(); if (contacto !== true) alEstado(contacto = true); }
-      if (o.g && Array.isArray(o.g.jug)) alMensaje({ g: o.g, yo: quien(o.g) }); if (o.r) pendientes.get(o.r)?.(o.ok);
+      if (o.g && Array.isArray(o.g.jug)) { visto = o.g; alMensaje({ g: o.g, yo: quien(o.g) }); } if (o.r) pendientes.get(o.r)?.(o.ok);
     }
   }
   rs = repetidores.map(u => repetidor(u, tema, llega));
@@ -72,6 +75,7 @@ export async function entraEnSala({ codigo, id, anfitrion, guardada, alGuardar, 
   } else relojes.push(setInterval(() => { manda({ aqui: 1 }); if (ahora() - ultimo > 12000 * ritmo && contacto !== false) alEstado(contacto = false); }, 3500 * ritmo));
   return {
     async pide(que, d = {}) {
+      if (que === 'reac') { manda({ reac: d.t }); return true; }
       if (que === 'boceto') { manda({ boceto: d.sitios }); return true; }
       if (que === 'mira') { manda({ mira: [d.x, d.z] }); return true; }
       if (anfitrion) return decide({ que, ...d }, id);
