@@ -29,7 +29,16 @@ const BURLAS = {
   semi: ['A la segunda, claro', 'Ya era hora', 'Suerte de principiante'],
   pleno: ['¡De churro!', 'Esto está trucado', 'Ni él se lo cree', 'No lo repites en la vida']
 };
-function burla(que, seq, dura) { const l = BURLAS[que], b = $('burla'); b.textContent = l[(seq * 5 + G.partida % 97) % l.length]; ver('burla', false); void b.offsetWidth; ver('burla', true); clearTimeout(burla.r); if (dura) burla.r = setTimeout(() => ver('burla', false), dura); }
+// Humor negro para los demás
+const NEGRAS = {
+  canal: ['Descanse en paz, bola', 'Directa al hoyo, como todos', 'Avisad a la familia de la bola', 'Se ha tirado ella sola'],
+  cero: ['El forense dice que no hay pulso', 'Hora de la muerte: ahora', 'Tu puntería ya huele', 'Flores no, gracias'],
+  pocos: ['Hay heridos, pero ningún muerto', 'Los supervivientes piden terapia', 'Ni para rematar sirves', 'Se van a morir antes de viejos'],
+  medio: ['Has dejado testigos', 'Masacre a medias', 'Los que quedan hacen testamento', 'Faltan cajas, sobran bolos'],
+  semi: ['Rematados en el suelo', 'Ya no quedan testigos', 'Ahora sí, todos al hoyo'],
+  pleno: ['Diez entierros por uno', 'La funeraria te da las gracias', 'No queda nadie para llorar', 'Esto sale en las noticias']
+};
+function burla(que, seq, dura, lista = BURLAS) { const l = lista[que], b = $('burla'); b.textContent = l[(seq * 5 + G.partida % 97) % l.length]; ver('burla', false); void b.offsetWidth; ver('burla', true); clearTimeout(burla.r); if (dura) burla.r = setTimeout(() => ver('burla', false), dura); }
 const nombre = i => G.jug[i].nombre;
 // Con el ordenador de bolera, cada uno en su móvil (CASA); si no, todo pasa en este móvil y os lo vais pasando
 // CASA vale también para las salas por enlace: cada uno juega en su móvil
@@ -203,14 +212,6 @@ const ondaT = tela(128, 128, g => { const q = g.createRadialGradient(64, 64, 34,
 const chispazo = new T.PointLight('#ffd9a0', 0, 5, 1.6); E.add(chispazo);
 function onda(x, z, tam, color) { if (calma) return; const m = ondas[iO++ % 4]; m.position.set(x, .012, z); m.userData.v = 1; m.userData.tam = tam; m.material.color.set(color); m.visible = true; }
 function polvareda(x, z, n, f = 1) { if (!calma) for (let i = 0; i < n; i++) { const a = azar(0, 6.28), v = azar(.3, 1.1) * f; mota(x, .04, z, Math.cos(a) * v, azar(.1, .5) * f, Math.sin(a) * v, azar(.02, .045), azar(.5, 1), ['#d9c3a0', '#efe0c4', '#c4a882'][i % 3], true); } }
-// Fotogramas de impacto, como en el anime: blanco y negro, su negativo y líneas de velocidad, con el juego parado
-let anime = 0, animeT = 1; const diana = new T.Vector3();
-function impacto(x, z, dura) { if (calma) return; anime = animeT = congela = dura; diana.set(x, .2, z).project(cam); }
-function pintaImpacto(dt) {
-  const q = anime / animeT, e = anime <= 0 ? 0 : q > .62 ? 1 : q > .28 ? 2 : 3; anime = Math.max(0, anime - dt); const X = mete((diana.x + 1) / 2, .1, .9), Y = mete((diana.y + 1) / 2, .1, .9);
-  if (post) { post.v.golpe.value = e; if (e) { post.v.foco.value.set(X, Y); post.v.semilla.value = e; } }
-  const g = $('golpe'), c = e && !post ? 'g' + e : ''; if (g.className !== c) { g.className = c; g.style.setProperty('--x', X * 100 + '%'); g.style.setProperty('--y', (1 - Y) * 100 + '%'); }
-}
 let congela = 0, tiron = 0, castillo = 0, intro = 0;
 function fuegos() { const x = azar(-1.7, 1.7), y = azar(2.1, 3.7), z = -L - azar(.4, 1.6), c = uno2(COLORES); for (let i = 0; i < 34; i++) { const a = azar(0, 6.28), b = Math.acos(azar(-1, 1)), v = azar(1.5, 2.1); mota(x, y, z, Math.sin(b) * Math.cos(a) * v, Math.cos(b) * v, Math.sin(b) * Math.sin(a) * v, azar(.025, .05), azar(.8, 1.4), i % 4 ? c : '#fff3c4', true, 3); } if (ac) { suena(golpeB, .22, azar(1.4, 1.9), x * .4); suena(palmas, .1, 2.4, x * .4); } }
 const uno2 = l => l[Math.random() * l.length | 0];
@@ -218,7 +219,6 @@ const uno2 = l => l[Math.random() * l.length | 0];
 const AIRE = { verbena: '#ffd98a', tailandia: '#ffe7b0', auckland: '#ffffff', desierto: '#fff0cc', dunas: '#fff0cc', zapateria: '#fff6ea', maquinas: '#dff1fb', bloques: '#eaffd0' }, aireN = 70, aireP = new Float32Array(aireN * 3).map((_, i) => i % 3 === 0 ? azar(-2.4, 2.4) : i % 3 === 1 ? azar(.1, 2.6) : azar(-13, 1)), aireG = new T.BufferGeometry(); aireG.setAttribute('position', new T.BufferAttribute(aireP, 3));
 const aire = new T.Points(aireG, new T.PointsMaterial({ size: .028, transparent: true, opacity: .6, depthWrite: false, blending: T.AdditiveBlending, map: tela(32, 32, g => { const q = g.createRadialGradient(16, 16, 1, 16, 16, 16); q.addColorStop(0, '#fff'); q.addColorStop(1, '#fff0'); g.fillStyle = q; g.fillRect(0, 0, 32, 32); }) })); aire.frustumCulled = false; if (!calma) E.add(aire);
 function espectaculo(dt, t) {
-  pintaImpacto(dt);
   for (const m of ondas) if (m.visible) { const u = m.userData; u.v -= dt * 2.1; if (u.v <= 0) { m.visible = false; continue; } m.scale.setScalar(.15 + (1 - u.v * u.v) * u.tam); m.material.opacity = u.v * .8; }
   chispazo.intensity *= Math.exp(-dt * 9); tiron *= Math.exp(-dt * 6.5); V.flash *= Math.exp(-dt * 10); V.prisma *= Math.exp(-dt * 5);
   const b = w.bola, rapido = fase === 'rodando' && b?.vivo && b.z < 0 && !w.contacto ? mete((Math.abs(b.vz) - 6.6) / 5.5, 0, 1) : 0; V.radial += ((calma ? 0 : rapido * .17) - V.radial) * (1 - Math.exp(-dt * 7));
@@ -408,7 +408,7 @@ function termina() {
   const { i, n } = tras.ult; G = { ...G, jug: tras.jug };
   const quien = nombre(i), marca = cuadros(G.jug[i].tiros, G.n).filter(c => c.tiros.length).at(-1).marcas.at(-1);
   if (marca === 'X' || marca === '/') { popea(marca === 'X' ? '¡Pleno!' : '¡Semipleno!', marca === '/'); musica(marca === 'X' ? [523, 659, 784, 1047, 1319] : [523, 659, 880]); if (marca === 'X') { confeti(); vibra([40, 50, 40, 50, 120]); } else vibra([30, 40, 60]); fiesta = marca === 'X' ? 2.4 : 1.2; if (marca === 'X') castillo = 1.9; V.flash = marca === 'X' ? .16 : .07; }
-  if (Juego.esVictima(G.jug[i])) burla(marca === 'X' ? 'pleno' : marca === '/' ? 'semi' : n === 0 ? (w.canal ? 'canal' : 'cero') : n < 5 ? 'pocos' : 'medio', G.seq);
+  burla(marca === 'X' ? 'pleno' : marca === '/' ? 'semi' : n === 0 ? (w.canal ? 'canal' : 'cero') : n < 5 ? 'pocos' : 'medio', G.seq, 0, Juego.esVictima(G.jug[i]) ? BURLAS : NEGRAS);
   $('cintaTexto').textContent = marca === 'X' ? `${quien} los tira todos` : marca === '/' ? `${quien} remata los que quedaban` : n === 0 ? (w.canal ? `${quien} se va al canal` : `${quien} no tira ninguno`) : `${quien} tira ${n} ${n === 1 ? 'bolo' : 'bolos'}`;
   $('cintaTira').replaceChildren(tira(i)); ver('cinta', true); hud();
 }
@@ -558,7 +558,7 @@ function avanza(dt) {
       const m = lento > 0 ? .3 : duda ? .55 : 1; ritmo += (m - ritmo) * (1 - Math.exp(-dt * (m < ritmo ? 22 : 6)));
     }
     if (congela > 0) congela -= dt; else acc += dt * ritmo; let tope = 40;
-    while (acc >= F.PASO && !w.fin && tope--) { w.bolos.forEach(marca0); marca0(w.bola); F.paso(w, oido); acc -= F.PASO; if (!antes && w.contacto && !lento) { const u = mete((Math.abs(w.bola.vz) - 4) / 6, .15, 1); if (!calma) { const k = tras?.ult.n ?? 3; if (k) impacto(w.bola.x, w.bola.z, k >= 9 ? .3 : .15 + u * .06); else congela = .05; tiron = .5 + u * .6; V.prisma = .012 + u * .02; V.flash = .05 + u * .1; } chispazo.position.set(w.bola.x, .5, w.bola.z + .1); chispazo.intensity = 5 + u * 13; onda(w.bola.x, w.bola.z, 1.1 + u, '#ffe2ae'); polvareda(w.bola.x, w.bola.z - .1, 10 + u * 14 | 0, 1 + u); const n = tras?.ult.n ?? 0; if (n >= 9) lento = .3; vibra(n >= 8 ? 70 : 35); } }
+    while (acc >= F.PASO && !w.fin && tope--) { w.bolos.forEach(marca0); marca0(w.bola); F.paso(w, oido); acc -= F.PASO; if (!antes && w.contacto && !lento) { const u = mete((Math.abs(w.bola.vz) - 4) / 6, .15, 1); if (!calma) { congela = .035 + u * .035; tiron = .5 + u * .6; V.prisma = .012 + u * .02; V.flash = .05 + u * .1; } chispazo.position.set(w.bola.x, .5, w.bola.z + .1); chispazo.intensity = 5 + u * 13; onda(w.bola.x, w.bola.z, 1.1 + u, '#ffe2ae'); polvareda(w.bola.x, w.bola.z - .1, 10 + u * 14 | 0, 1 + u); const n = tras?.ult.n ?? 0; if (n >= 9) lento = .3; vibra(n >= 8 ? 70 : 35); } }
     if (tope < 0) acc = 0; golpes();
     const b = w.bola, v = Math.abs(b.vz); if (b.vivo && b.z > F.FIN) ruido(Math.min(.5, v * .045) * (.4 + .6 * ritmo), (w.canal ? 520 : 190 + v * 34) * (.5 + .5 * ritmo)); else ruido(0);
     if (w.fin) { acc = 0; w.bolos.forEach(marca0); espera += dt; if (espera > .2 && tras) termina(); }

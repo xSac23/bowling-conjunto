@@ -68,7 +68,6 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 #saltar{position:absolute;inset:auto 16px calc(124px + env(safe-area-inset-bottom,0px));background:var(--crema);color:var(--tinta)}
 #red{position:absolute;inset:auto 0 0;padding:14px;background:var(--coral);color:#35110c;text-align:center;z-index:9}
 #burla{position:absolute;top:60%;left:50%;width:max-content;max-width:86%;padding:.35em .7em;text-align:center;font-size:clamp(20px,6.6vw,34px);line-height:1.1;font-family:inherit;font-weight:900;color:#33203a;background:#ffd23f;border:4px solid #33203a;border-radius:14px;box-shadow:0 6px 0 #33203a;pointer-events:none;transform:translateX(-50%) rotate(-4deg);animation:burla .5s cubic-bezier(.2,1.9,.35,1)}#burla[hidden]{display:none}@keyframes burla{from{transform:translateX(-50%) rotate(14deg) scale(.1);opacity:0}}
-#golpe{position:absolute;inset:0;pointer-events:none;display:none}#golpe[class^=g]{display:block;background:repeating-conic-gradient(at var(--x) var(--y),#160a18 0 2deg,#0000 2deg 5deg,#160a18 5deg 6deg,#0000 6deg 11deg);-webkit-mask:radial-gradient(circle at var(--x) var(--y),#0000 12%,#000 34%);mask:radial-gradient(circle at var(--x) var(--y),#0000 12%,#000 34%)}#golpe.g2{filter:invert(1)}#golpe.g3{filter:invert(1);opacity:.6}
 /* Menús fluidos: aparecen y se van con transición, no de golpe */
 *{scrollbar-width:none}
 button{transition:background-color .22s,transform .16s cubic-bezier(.3,1.6,.5,1),box-shadow .16s,opacity .2s,outline-color .2s}button:active{transform:scale(.95)}
@@ -88,7 +87,7 @@ button{transition:background-color .22s,transform .16s cubic-bezier(.3,1.6,.5,1)
 </style></head><body>
 <main id="mesa">
 <canvas id="pista" aria-label="Pista de bolos"></canvas>
-<div id="golpe" aria-hidden="true"></div><div id="telon" aria-hidden="true"></div><div id="alto"><div id="chips"></div><div id="evento" hidden></div></div>
+<div id="telon" aria-hidden="true"></div><div id="alto"><div id="chips"></div><div id="evento" hidden></div></div>
 <div id="ayuda" hidden><span>Mueve la bola por la zona y lánzala hacia los bolos. Si le das muy fuerte, vuela</span></div>
 <div id="bajo" hidden><button id="verMarcador">Marcador</button><div id="info"></div><button id="sonido">Sonido: sí</button></div>
 <div id="cinta" hidden><div id="cintaTexto" style="margin-bottom:8px"></div><div id="cintaTira"></div></div>
