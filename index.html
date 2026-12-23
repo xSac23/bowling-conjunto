@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html data-red lang="es"><head><meta charset="utf-8">
+<title>Bowling conjunto</title>
+<meta name="claude:search" content="Juego de bolos en 3D para móvil, de 1 a 5 personas por turnos. Se mueve la bola con el dedo por la zona de lanzamiento y se lanza con un gesto hacia los bolos: con efecto si se curva y volando si se le da muy fuerte. Física realista, cámara lenta y marcador clásico. Bolera de verbena al atardecer. También: bowling, bolera, bolos.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;900&display=swap">
+<style>
+:root{color-scheme:dark;--noche:#3b1f3f;--coral:#ff6b57;--crema:#fff3de;--menta:#1fa79a;--tinta:#33203a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;background:#2a1530}
+body{font:700 16px/1.35 Nunito,system-ui,sans-serif;color:var(--crema);-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#mesa{position:relative;height:100%;max-width:72vh;margin:auto;overflow:hidden;background:var(--noche)}
+#pista{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+h1,h2,.pop,.num{font-family:"Lilita One","Arial Black",sans-serif;font-weight:400;line-height:1.05;margin:0}
+button{font:inherit;color:inherit;border:0;cursor:pointer;min-height:44px;border-radius:14px}
+button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+[hidden]{display:none!important}
+#alto{position:absolute;inset:0 0 auto;padding:calc(8px + env(safe-area-inset-top,0px)) 8px 0;pointer-events:none}
+#chips{display:flex;gap:5px}
+#chips div{flex:1;background:#33203acc;border-radius:12px;padding:5px 4px 6px;text-align:center;border-bottom:4px solid var(--c);font-size:13px;opacity:.8}
+#chips div.ya{background:var(--crema);color:var(--tinta);opacity:1}
+#chips span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chips .num{font-size:21px}
+#bajo{position:absolute;inset:auto 0 0;padding:0 10px calc(10px + env(safe-area-inset-bottom,0px));display:flex;gap:8px;align-items:center;pointer-events:none}
+#bajo button{pointer-events:auto;background:#33203ad9;padding:0 14px}
+#info{flex:1;text-align:center;text-shadow:0 1px 4px #0009}
+#ayuda{position:absolute;inset:auto 0 calc(70px + env(safe-area-inset-bottom,0px));text-align:center;pointer-events:none;text-shadow:0 1px 5px #000b}
+#ayuda span{background:#33203ab8;border-radius:20px;padding:7px 14px;display:inline-block}
+.pop{position:absolute;inset:31% 0 auto;text-align:center;font-size:clamp(44px,17vw,84px);color:var(--crema);text-shadow:0 4px 0 var(--coral),0 9px 18px #0008;pointer-events:none;animation:pop .45s cubic-bezier(.2,1.8,.4,1)}
+@keyframes pop{from{transform:scale(.2);opacity:0}}
+#cinta{position:absolute;inset:44% 0 auto;background:#33203ae8;padding:12px 10px;text-align:center;pointer-events:none}
+.tira{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;color:var(--tinta)}
+.tira div{background:var(--crema);border-radius:5px;overflow:hidden;text-align:center;font-size:13px;line-height:1.3}
+.tira i{display:block;font-style:normal;background:var(--menta);color:#fff}
+.tira .a i{background:var(--coral)}
+.tira b{display:block;height:17px;white-space:nowrap}.tira u{display:block;height:19px;text-decoration:none;font-weight:900;font-size:14px}
+.capa{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;gap:12px;padding:calc(18px + env(safe-area-inset-top,0px)) 18px calc(18px + env(safe-area-inset-bottom,0px));overflow-y:auto;touch-action:pan-y;background:#33203ad4}
+.capa>:first-child{margin-top:auto}.capa>:last-child{margin-bottom:auto}
+.capa h1{font-size:clamp(40px,13vw,60px);text-align:center;text-shadow:0 4px 0 var(--coral)}
+.capa h2{font-size:34px;text-align:center;overflow-wrap:anywhere}
+.capa p{margin:0;text-align:center}
+#menu{background:linear-gradient(#33203a55,#33203ae6 38%)}
+.fila{display:flex;gap:8px;align-items:center}
+.fila::before{content:"";flex:0 0 32px;height:32px;border-radius:50%;background:radial-gradient(circle at 34% 28%,#fff9 0 9%,#0000 32%),var(--c)}
+#nombre{height:44px;border:0;border-radius:12px;padding:0 14px;font:700 17px Nunito,sans-serif;background:var(--crema);color:var(--tinta);-webkit-user-select:text;user-select:text}
+.op{display:flex;gap:6px;align-items:center}.op span{flex:1}
+.op button{background:#ffffff24;min-width:48px;padding:0 12px}.op button[aria-pressed=true]{background:var(--menta)}
+.op output{min-width:28px;text-align:center;font-size:24px}
+.ok{background:var(--coral);color:#35110c;font:400 24px "Lilita One","Arial Black",sans-serif;min-height:58px;box-shadow:0 5px 0 #b53a2b}
+.ok:active{transform:translateY(4px);box-shadow:0 1px 0 #b53a2b}
+.sec{background:#ffffff24}
+.jug{border-left:0}.jug p{display:flex;justify-content:space-between;text-align:left;margin-bottom:3px;gap:8px}
+.jug p::before{content:"";flex:0 0 16px;height:16px;margin-top:4px;border-radius:50%;background:var(--c)}.jug p span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fila span{flex:1;overflow:hidden;text-overflow:ellipsis}.no{opacity:.4!important}
+#compartir{background:var(--menta);color:#04211e;box-shadow:0 5px 0 #0d6b62;font-size:20px;overflow-wrap:anywhere}
+.quita{padding:0 14px}
+.caja{display:grid;gap:10px}#dir{font-size:25px;-webkit-user-select:text;user-select:text}
+#saltar{position:absolute;inset:auto 16px calc(74px + env(safe-area-inset-bottom,0px));background:var(--crema);color:var(--tinta)}
+#red{position:absolute;inset:auto 0 0;padding:14px;background:var(--coral);color:#35110c;text-align:center;z-index:9}
+@media(prefers-reduced-motion:reduce){.pop{animation:none}}
+</style></head><body>
+<main id="mesa">
+<canvas id="pista" aria-label="Pista de bolos"></canvas>
+<div id="alto"><div id="chips"></div></div>
+<div id="ayuda" hidden><span>Mueve la bola por la zona y lánzala hacia los bolos. Si le das muy fuerte, vuela</span></div>
+<div id="bajo" hidden><button id="verMarcador">Marcador</button><div id="info"></div><button id="sonido">Sonido: sí</button></div>
+<div id="cinta" hidden><div id="cintaTexto" style="margin-bottom:8px"></div><div id="cintaTira"></div></div>
+<div id="pop" class="pop" hidden></div>
+<button id="saltar" hidden></button>
+<div id="red" hidden>Buscando el ordenador… Comprueba el wifi</div>
+<section id="menu" class="capa"><h1>Bowling conjunto</h1><p id="carga">Entrando en la bolera…</p>
+<div id="portada" class="caja" hidden><button id="crear" class="ok">Crear sala para mis amigos</button><button id="aqui" class="sec">Jugar todos en este móvil</button></div>
+<div id="entrar" class="caja" hidden><label for="nombre">Tu nombre</label><input id="nombre" maxlength="12" autocomplete="off" enterkeyhint="done"><button id="entra" class="ok">Entrar</button></div>
+<button id="compartir" class="ok comp" hidden>Compartir enlace con amigos</button>
+<p id="estado"></p><div id="gente" class="caja"></div>
+<div id="dentro" class="caja" hidden><div class="op"><span>Partida</span><button id="p5">Corta, 5 cuadros</button><button id="p10">Entera, 10</button></div>
+<button id="jugar" class="ok">Empezar con los que estamos</button><button id="salir" class="sec">Salir</button></div>
+<p id="invita">Los demás entran desde el mismo wifi en<br><b id="dir" class="num"></b></p></section>
+<section id="marcador" class="capa" hidden><h2 id="mTitulo">Marcador</h2><p id="mTexto" hidden></p><div id="mLista" style="display:grid;gap:12px"></div><button id="mSeguir" class="ok">Seguir jugando</button><button id="mNueva" class="sec">Empezar otra partida</button></section>
+</main>
+<script type="module" src="juego.js"></script>
+</body></html>
