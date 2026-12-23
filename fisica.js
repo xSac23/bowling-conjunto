@@ -2,11 +2,11 @@
 // Solo usa + - * / y raíz cuadrada, así todos los móviles y el ordenador calculan exactamente el mismo tiro.
 // Ejes: x a la derecha, y arriba, z negativo hacia los bolos. Metros, kilos y segundos.
 const raiz = Math.sqrt;
-export const PISTA = 1.05, LARGO = 11, RB = .108, ALTO = .38, CG = .147, PASO = 1 / 240;
+export const PISTA = 1.05, LARGO = 11, RB = .108, ALTO = .38, CG = .147, PASO = 1 / 360;
 export const BORDE = PISTA / 2, CANAL = .25, FIN = -(LARGO + .264 * 3 + .22); // FIN: donde acaba el suelo y empieza el foso
 const G = 9.81, MB = 6.4, MP = 1.55, IT = .0137, IA = .0019, RT = .135, CY = .03;
 // Silueta del bolo: bolas de distinto grosor a lo largo del eje, y un aro en la base para que se tambalee de verdad
-const FORMA = [[.057, .0495], [.0865, .0572], [.1185, .0605], [.156, .055], [.19, .045], [.222, .0305], [.268, .0235], [.3487, .0323]].map(([h, r]) => [h - CG, r]);
+const FORMA = [[.057, .0495], [.0865, .0572], [.1185, .0605], [.156, .055], [.19, .045], [.222, .0305], [.2445, .0248], [.268, .0235], [.291, .0242], [.316, .0285], [.3487, .0323]].map(([h, r]) => [h - CG, r]);
 const ARO = [[1, 0], [.5, .8660254], [-.5, .8660254], [-1, 0], [-.5, -.8660254], [.5, -.8660254]].map(([a, b]) => [a * .027, -CG, b * .027]);
 // Zona por la que se mueve la bola antes de tirar, y límites de un tiro
 export const ZONA = { x: .5, z0: .26, z1: 1.3 }, FALTA = .12;
@@ -63,7 +63,7 @@ function toca(w, a, b, px, py, pz, nx, ny, nz, hondo, reb, roz) {
   c.ux = ux; c.uy = uy; c.uz = uz; c.wx = ny * uz - nz * uy; c.wy = nz * ux - nx * uz; c.wz = nx * uy - ny * ux;
   c.mn = 1 / masa(c, nx, ny, nz); c.m1 = 1 / masa(c, ux, uy, uz); c.m2 = 1 / masa(c, c.wx, c.wy, c.wz);
   const v = rel(c, nx, ny, nz); c.v0 = v;
-  c.meta = (v < -.25 ? -reb * v : 0) + (hondo > .0004 ? Math.min(1.2, (hondo - .0004) * 48) : 0);
+  c.meta = (v < -.25 ? -reb * v * (1.14 - .12 * (-v / (3 - v))) : 0) + (hondo > .0004 ? Math.min(1.2, (hondo - .0004) * 48) : 0);
 }
 let ix, iy, iz;
 function inv(o, x, y, z) { // inversa de la inercia por un vector
@@ -119,8 +119,8 @@ const despierta = p => { if (p.dormido) { p.dormido = false; p.quieto = 0; } };
 export function paso(w, ev) {
   const dt = PASO, b = w.bola, ps = w.bolos; w.t += dt; w.n = 0;
   if (b && b.vivo) {
-    b.vy -= w.g * dt; if (b.z < FALTA && b.z > FIN) b.vx += empujon(w.ev, w.t) * (b.y > RB + .03 ? 2 : 1) * dt; const aceite = b.z > -LARGO * .52 || (w.ev && w.ev.t === 'hielo');
-    suelo(w, b, b.x, b.y, b.z, RB, .26, Math.abs(b.x) > BORDE ? .1 : aceite ? (w.ev && w.ev.t === 'hielo' ? .008 : .035) : .21);
+    b.vy -= w.g * dt; if (b.z < FALTA && b.z > FIN) b.vx += empujon(w.ev, w.t) * (b.y > RB + .03 ? 2 : 1) * dt; const hielo = w.ev && w.ev.t === 'hielo', u = (-b.z / LARGO - .42) / .26, seco = hielo ? 0 : u < 0 ? 0 : u > 1 ? 1 : u * u * (3 - 2 * u); // el aceite se va acabando poco a poco: patina, engancha y rueda
+    suelo(w, b, b.x, b.y, b.z, RB, .26, Math.abs(b.x) > BORDE ? .1 : hielo ? .008 : .035 + .185 * seco);
     if (!w.canal && Math.abs(b.x) > BORDE && b.y < RB && b.z < FALTA && b.z > FIN + .9) { w.canal = true; ev && ev.push(['canal', 1, b.x, b.z]); }
   }
   for (const p of ps) if (p.vivo && !p.dormido) {
@@ -135,10 +135,13 @@ export function paso(w, ev) {
   for (let i = 0; i < 10; i++) for (let j = i + 1; j < 10; j++) {
     const p = ps[i], q = ps[j]; if (!p.vivo || !q.vivo || (p.dormido && q.dormido)) continue;
     const dx = p.x - q.x, dy = p.y - q.y, dz = p.z - q.z; if (dx * dx + dy * dy + dz * dz > .24) continue;
-    for (const [h, r] of FORMA) for (const [k, s] of FORMA) esferas(w, p, h, r, q, k, s, .62, .13);
+    for (const [h, r] of FORMA) { // primero, la distancia al eje del otro bolo: casi todas las esferas se descartan aquí
+      const X = dx + p.ax * h, Y = dy + p.ay * h, Z = dz + p.az * h, t = X * q.ax + Y * q.ay + Z * q.az, e = r + .061; if (t > .2341 + r || t < -.1395 - r || X * X + Y * Y + Z * Z - t * t > e * e) continue;
+      for (const [k, s] of FORMA) if (t - k < r + s && k - t < r + s) esferas(w, p, h, r, q, k, s, .62, .13);
+    }
   }
   // Se reparten los empujones entre todos los contactos hasta que cuadran
-  for (let it = 0; it < 10; it++) for (let k = 0; k < w.n; k++) {
+  for (let it = 0; it < 7; it++) for (let k = 0; k < w.n; k++) {
     const c = w.c[k]; let j = (c.meta - rel(c, c.nx, c.ny, c.nz)) * c.mn; const a = c.jn; c.jn = Math.max(0, a + j); empuja(c, c.jn - a, c.nx, c.ny, c.nz);
     let j1 = c.j1 - rel(c, c.ux, c.uy, c.uz) * c.m1, j2 = c.j2 - rel(c, c.wx, c.wy, c.wz) * c.m2; const l = raiz(j1 * j1 + j2 * j2), M = c.roz * c.jn;
     if (l > M) { const f = l > 0 ? M / l : 0; j1 *= f; j2 *= f; }
@@ -158,11 +161,13 @@ export function paso(w, ev) {
   if ((b && !activo) || w.t > (w.g < 5 ? 8.5 : 6.5)) w.fin = true;
 }
 function mueve(o, dt) {
-  o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt;
+  o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt; let lx = 0, ly = 0, lz = 0;
+  if (o.bolo) { const k = (IA - IT) * (o.wx * o.ax + o.wy * o.ay + o.wz * o.az); lx = IT * o.wx + k * o.ax; ly = IT * o.wy + k * o.ay; lz = IT * o.wz + k * o.az; }
   const { qx, qy, qz, qw, wx, wy, wz } = o, h = dt / 2;
   let x = qx + h * (wx * qw + wy * qz - wz * qy), y = qy + h * (wy * qw + wz * qx - wx * qz), z = qz + h * (wz * qw + wx * qy - wy * qx), w = qw - h * (wx * qx + wy * qy + wz * qz);
   const l = 1 / raiz(x * x + y * y + z * z + w * w); x *= l; y *= l; z *= l; w *= l; o.qx = x; o.qy = y; o.qz = z; o.qw = w;
   o.ax = 2 * (x * y - w * z); o.ay = 1 - 2 * (x * x + z * z); o.az = 2 * (y * z + w * x);
+  if (o.bolo) { const k = (lx * o.ax + ly * o.ay + lz * o.az) * (1 / IA - 1 / IT); o.wx = lx / IT + k * o.ax; o.wy = ly / IT + k * o.ay; o.wz = lz / IT + k * o.az; } // conserva el momento angular: en el aire cabecean como los de verdad
 }
 // Tiro entero de golpe: lo que usa el ordenador para dar el resultado
 export function resuelve(mask, tiro, sitios, ev) { const w = mundo(mask, tiro, sitios, ev); while (!w.fin) paso(w); return w; }

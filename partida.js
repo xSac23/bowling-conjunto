@@ -3,6 +3,11 @@ import * as F from './fisica.js'; import { FONDOS } from './fondos.js'; import {
 const cuenta = v => v.toString(2).replace(/0/g, '').length;
 // modo 'medida': al empezar cada ronda alguien coloca los bolos (fase 'colocar') y todos tiran a eso. ronda = último cuadro ya colocado
 export const nueva = (n = 5, jug = [], modo = 'clasico', sorpresas = true, fondo = 'verbena', fondoDe = '') => ({ partida: Date.now(), seq: 0, fase: 'sala', n, modo, fondo, fondoDe, turno: 0, colocador: 0, ronda: -1, sitios: null, sorpresas, evento: null, rondaEv: -1, ult: null, jug });
+// El amigo al que le toca sufrir: el de la foto 5, o quien se llame como él aunque elija otra bola
+const huella = n => [...n.normalize('NFD').replace(/[^\p{L} ]/gu, '').trim().toLowerCase().split(' ')[0]].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1000003, 7);
+export const esVictima = j => !!j && (j.dib === 'cara5' || huella(j.nombre) === 716939);
+// A él el pulso le tiembla: se desvía un poco más de lo que apunta y pierde algo de fuerza. Sale igual en todos los móviles
+export const tiroDe = (j, m, seq) => { const u = F.limita(m); if (!esVictima(j)) return u; const k = (seq * 37 + 23) % 61 / 30 - 1; return F.limita({ ...u, meta: u.meta * 1.4 + k * .4, fuerza: u.fuerza * .8 }); };
 const limpios = l => l.map(j => ({ ...j, tiros: [], mask: 1023, fuera: false, ausente: false }));
 // Tira quien lleve menos cuadros; en empate, el primero de la lista. Quien vuelve se pone al día.
 export function turno(G) {
@@ -37,7 +42,7 @@ export function accion(G, i, m, con = () => true) {
   if (que === 'saltar') { const j = G.jug[G.turno]; if (G.fase !== 'juego' || m.i !== G.turno || !j.ausente) return null; j.fuera = true; turno(G); return G; }
   if (que === 'tirar') {
     if (G.fase !== 'juego' || i !== G.turno || m.seq !== G.seq) return null;
-    const u = { i, ...F.limita(m), antes: yo.mask, sitios: G.sitios, evento: G.evento || null }, mask = F.mascara(F.resuelve(yo.mask, u, G.sitios, G.evento)), c = actual(yo.tiros, G.n);
+    const u = { i, ...tiroDe(yo, m, G.seq), antes: yo.mask, sitios: G.sitios, evento: G.evento || null }, mask = F.mascara(F.resuelve(yo.mask, u, G.sitios, G.evento)), c = actual(yo.tiros, G.n);
     u.n = cuenta(u.antes) - cuenta(mask); yo.tiros.push(u.n); yo.mask = cuadros(yo.tiros, G.n)[c].hecho || dePie(yo.tiros, G.n) === 10 ? 1023 : mask; G.ult = u; G.seq++; turno(G); return G;
   }
   return null;
